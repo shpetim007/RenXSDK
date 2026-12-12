@@ -42,10 +42,11 @@ var float LayoutHorizontalSafeZone;
 var float LayoutVerticalSafeZone;
 var float LayoutMinimapScale;
 var float LayoutOverviewScale;
+var float LayoutTerrainScale;
 
 function SetLayout(float GlobalScale, float HorizontalOffset, float VerticalOffset,
 	float HorizontalSafeZone, float VerticalSafeZone, float InMinimapScale,
-	float InOverviewScale)
+	float InOverviewScale, float InTerrainScale)
 {
 	LayoutGlobalScale=GlobalScale;
 	LayoutHorizontalOffset=HorizontalOffset;
@@ -54,6 +55,7 @@ function SetLayout(float GlobalScale, float HorizontalOffset, float VerticalOffs
 	LayoutVerticalSafeZone=VerticalSafeZone;
 	LayoutMinimapScale=InMinimapScale;
 	LayoutOverviewScale=InOverviewScale;
+	LayoutTerrainScale=InTerrainScale;
 }
 
 function Update(float DeltaTime, Rx_HUD HUD)
@@ -120,7 +122,7 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	local rotator MapRotation;
 	local float OverviewZoom, ContentScale, DrawSize, DrawX, DrawY;
 
-	if(!CanDrawMap(CenterPawn))
+	if(!CanDrawMap(CenterPawn,true))
 		return;
 
 	OverviewX = X;
@@ -132,7 +134,7 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	// Enlarge the complete tactical-map coordinate space inside its existing
 	// frame. Terrain and markers share DrawSize, so their registration stays
 	// exact while unused authored margins are pushed outside the mask.
-	ContentScale=HasTerrain() ? 1.22 : 1.0;
+	ContentScale=HasTerrain() ? 1.22*LayoutTerrainScale : 1.0;
 	DrawSize=Size*ContentScale;
 	DrawX=X-(DrawSize-Size)*0.5;
 	DrawY=Y-(DrawSize-Size)*0.5;
@@ -157,9 +159,12 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	else
 		DrawRadarGrid(X,Y,Size,true);
 
-	DrawRadarActors(CenterPawn,true);
+	// Free camera and the respawn interval have no team visibility origin.
+	if(CenterPawn!=None)
+		DrawRadarActors(CenterPawn,true);
 	DrawBuildings(true,CenterPawn);
-	DrawPlayerMarker(CenterPawn,true);
+	if(CenterPawn!=None)
+		DrawPlayerMarker(CenterPawn,true);
 	Canvas.PopMaskRegion();
 	DrawOverviewCompass();
 }
@@ -193,12 +198,12 @@ function DrawRadarGrid(float X, float Y, float Size, bool bOverview)
 	}
 }
 
-function bool CanDrawMap(Pawn CenterPawn)
+function bool CanDrawMap(Pawn CenterPawn, optional bool bOverview)
 {
 	return Canvas != None
 		&& RenxHud != None
 		&& MapInfo != None
-		&& CenterPawn != None
+		&& (bOverview || CenterPawn != None)
 		&& MapInfo.MapExtent > 0;
 }
 
@@ -224,7 +229,7 @@ function float GetOverviewZoom()
 	// OverviewScale is the authored full-map zoom. Do not multiply it by the
 	// rotating minimap's legacy 44/(2*32) factor: the terrain material does not
 	// use that factor, so doing so pulls markers toward the center.
-	return FClamp(Max(1.0,float(MapInfo.OverviewScale)),1.0,4.0);
+	return FClamp(float(MapInfo.OverviewScale),1.0,4.0);
 }
 
 function DrawSquareMinimapImage(Pawn CenterPawn)
@@ -872,6 +877,7 @@ DefaultProperties
 	LayoutGlobalScale=1.0
 	LayoutMinimapScale=1.0
 	LayoutOverviewScale=1.0
+	LayoutTerrainScale=1.0
 	WhiteTexture=Texture2D'EngineResources.WhiteSquareTexture'
 	// Reuse the filtered legacy blip artwork for Canvas fallbacks instead of
 	// drawing stepped procedural rectangles. Team color is applied at draw time.

@@ -53,6 +53,7 @@ var Rx_HUD_Cursor RxCursor;
 var Rx_HUD_CanvasMain CanvasMain;
 var Rx_HUD_CanvasFrontEnd CanvasFrontEnd;
 var Rx_HUD_CanvasPauseMenu CanvasPauseMenu;
+var Rx_HUD_CanvasPrompt CanvasPrompt;
 var bool bUsingCanvasHUD;
 var bool bCanvasResultsActive, bCanvasPausedGame;
 
@@ -1289,7 +1290,8 @@ event PostRender()
 				CanvasMain.SetGameplayTip("");
 			else if(HudMovie != None)
 				HudMovie.GameplayTipsText.SetVisible(false);
-			DrawSpecmodeInfos();
+			if(CanvasMain==None)
+				DrawSpecmodeInfos();
 		}
 		else
 		{
@@ -1354,6 +1356,12 @@ event PostRender()
 		if (!bIsInFrontOfMe) continue;
 		
 		Canvas.DrawText("Peak DPS:"@Dummy.PeakDPS$"\nDPS:"@Dummy.DPS$"\nTotal Dmg:"@Dummy.TotalDamageTaken$"\nTotal Hits:"@Dummy.TotalHitsTaken,,0.7,0.7);
+	}
+
+	if(CanvasPrompt != None)
+	{
+		CanvasPrompt.Update(RenderDelta,self);
+		CanvasPrompt.Render();
 	}
 
 	if (SystemSettingsHandler.RadioCommand != RadioCommand)
@@ -3516,10 +3524,38 @@ exec function startchat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
 		if(CanvasMain != None)
-			Rx_Controller(PlayerOwner).StartTyping("Say ");
+			OpenCanvasPrompt('Say');
 		else
 			HudMovie.startchat();
 	}
+}
+
+function OpenCanvasPrompt(name Kind, optional string Question)
+{
+	local Rx_PlayerInput InputDevice;
+	InputDevice = Rx_PlayerInput(PlayerOwner.PlayerInput);
+	if(CanvasMain==None || CanvasPrompt!=None || InputDevice==None || !bShowHUD ||
+		bCanvasResultsActive || (CanvasPauseMenu!=None && CanvasPauseMenu.bEnabled) ||
+		(PTMovieCanvas!=None && PTMovieCanvas.bEnabled))
+		return;
+	if(Kind!='Vote')
+		CloseOtherMenus();
+	CanvasPrompt = new class'Rx_HUD_CanvasPrompt';
+	CanvasPrompt.Open(self,Kind,Question);
+	InputDevice.ResetInput();
+	if(PlayerOwner.Pawn!=None)
+		PlayerOwner.Pawn.StopFiring();
+}
+
+function OpenCanvasDonation()
+{
+	if(CanvasMain==None || bCanvasResultsActive || PlayerOwner.GetTeamNum()>=2 ||
+		PlayerOwner.PlayerReplicationInfo==None || PlayerOwner.PlayerReplicationInfo.bOnlySpectator)
+		return;
+	if(CanvasPauseMenu==None || !CanvasPauseMenu.bEnabled)
+		TogglePauseMenu();
+	CanvasPauseMenu.Page = PCP_Donate;
+	CanvasPauseMenu.FocusPage = PCP_Donate;
 }
 
 function ActivateCanvasInput()
@@ -3530,6 +3566,7 @@ function ActivateCanvasInput()
 		return;
 	if(Canvas != None)
 		InputDevice.setRenxHudSize(Canvas.SizeX,Canvas.SizeY);
+	InputDevice.ResetInput();
 	InputDevice.CenterCursor();
 	SetInputCursorActiveNoDelay(true);
 	SetDisableMovementInput(true);
@@ -3601,10 +3638,18 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 		}
 		return true;
 	}
+	if(CanvasPrompt!=None)
+	{
+		if(bPress)
+			CanvasPrompt.HandleKey(NavKey);
+		return true;
+	}
 	if(CanvasMain!=None && CanvasMain.bShowOverview)
 		return bPress && CanvasMain.OverviewKey(NavKey);
-	if(CanvasMain == None || (!bCanvasResultsActive && !CanvasMain.bShowFullScoreboard))
+	if(CanvasMain==None)
 		return false;
+	if(!bCanvasResultsActive && !CanvasMain.bShowFullScoreboard)
+		return bPress && EventType!=IE_Repeat && CanvasMain.Respawn!=None && CanvasMain.Respawn.HandleKey(NavKey);
 	Board = CanvasMain.Board;
 	if(bCanvasResultsActive)
 	{
@@ -3632,7 +3677,12 @@ function bool HandleCanvasChar(string Ch)
 		CanvasPauseMenu.HandleChar(Ch);
 		return true;
 	}
-	if(!bCanvasResultsActive)
+	if(CanvasPrompt!=None)
+	{
+		CanvasPrompt.HandleChar(Ch);
+		return true;
+	}
+	if(!bCanvasResultsActive || CanvasMain==None)
 		return false;
 	if(CanvasMain.Board != None && CanvasMain.Board.Chat != None)
 		CanvasMain.Board.Chat.HandleChar(Ch);
@@ -3643,7 +3693,7 @@ exec function startteamchat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
 		if(CanvasMain != None)
-			Rx_Controller(PlayerOwner).StartTyping("TeamSay ");
+			OpenCanvasPrompt('TeamSay');
 		else
 			HudMovie.startteamchat();
 	}
@@ -3654,7 +3704,7 @@ exec function startprivatechat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
 		if(CanvasMain != None)
-			Rx_Controller(PlayerOwner).StartTyping("PrivateSay ");
+			OpenCanvasPrompt('PrivateSay');
 		else
 			HudMovie.startprivatechat();
 	}
@@ -3665,7 +3715,7 @@ exec function starthostprivatechat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
 		if(CanvasMain != None)
-			Rx_Controller(PlayerOwner).StartTyping("PMHost ");
+			OpenCanvasPrompt('PMHost');
 		else
 			HudMovie.starthostprivatechat();
 	}
@@ -3719,6 +3769,7 @@ exec function bool FlipPageBackward()
 
 function CloseOtherMenus()
 {
+	CanvasPrompt = None;
 	super.CloseOtherMenus(); 
 
 	if(Rx_Controller(PlayerOwner) != none) 

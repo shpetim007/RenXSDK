@@ -170,9 +170,9 @@ simulated state Charging
 			// Mac - Allow survival bots to place beacons
 			else if (Instigator != None && Instigator.Controller != None && Instigator.Controller.IsA('Rx_Bot_Survival'))
 			{
-    			PlayDeployAnimation();
-    			SetTimer(0.025f, true, 'ChargeProgress');
-    			ChargeProgress();
+				PlayDeployAnimation();
+				SetTimer(0.025f, true, 'ChargeProgress');
+				ChargeProgress();
 			}
 		}
    }
@@ -312,7 +312,7 @@ simulated function bool IsValidPosition()
 	local float ZDistToBuildingCenter;
 	local float notCrouchedOffset;
 
-	/* 
+	/*
 	Mac - We are only allowing beacon charging for survival bots which are only allowed to place at survivalbeaconpoints - always return true for them
 	If we ever want all bots to place beacons we need to set up a proper bot path here for checks
 	**/

@@ -236,7 +236,7 @@ function bool InputKey(int ControllerId, name Key, EInputEvent Event, float Amou
 			RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y);
 			return true;
 		}
-		if(Event==IE_Repeat && Held>=0 && !bCursorEnabled)
+		if(Event==IE_Repeat && Held>=0 && !bCursorEnabled && RxHUD.CanvasPrompt==None)
 			return true;
 		if(RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y))
 		{

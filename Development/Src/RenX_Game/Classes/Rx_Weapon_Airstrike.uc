@@ -157,9 +157,9 @@ simulated function bool CanSetAirstrike()
     }
 
     airstrikeTeam = Rx_Pawn(Instigator).PlayerReplicationInfo.Team.GetTeamNum();
-    foreach DynamicActors(class'Rx_Weapon_DeployedBeacon', beacon) 
+    foreach DynamicActors(class'Rx_Weapon_DeployedBeacon', beacon)
 	{
-		if(airstrikeTeam == beacon.TeamNum && VSizeSq(beacon.location - hitloc) < 16000000) 
+		if(airstrikeTeam == beacon.TeamNum && VSizeSq(beacon.location - hitloc) < 16000000)
 		{
 				Rx_Controller(Instigator.Controller).ClientMessage("Area not safe: This location is too close to a beacon!");
 				return false;

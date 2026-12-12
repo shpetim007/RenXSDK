@@ -1309,6 +1309,11 @@ function EnableVoteMenu(bool donate)
 		return;
 	}
 
+	if(donate && Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None)
+	{
+		Rx_HUD(myHUD).OpenCanvasDonation();
+		return;
+	}
 	if (donate) VoteHandler = new (self) class'Rx_CreditDonationHandler';
 	else VoteHandler = new (self) VoteHandlerClass;
 	VoteHandler.Enabled(self);
@@ -1622,7 +1627,10 @@ reliable client function UpdateClientMapOrSurrenderCooldown(float cooldown)
 /** one1: Console input for vote choices. */
 function ShowVoteMenuConsole(string Text)
 {
-	StartTyping(Text);
+	if(Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None && VoteHandler!=None && VoteHandler.VoteChoice!=None)
+		Rx_HUD(myHUD).OpenCanvasPrompt('Vote',Text);
+	else
+		StartTyping(Text);
 }
 
 /** one1: Vote specific exec functions. */
@@ -1907,7 +1915,10 @@ exec function PrivateSay(String Recipient, String Message)
 
 exec function PrivateTalk()
 {
-	StartTyping("PrivateSay ");
+	if(Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None)
+		Rx_HUD(myHUD).startprivatechat();
+	else
+		StartTyping("PrivateSay ");
 }
 
 exec function PrivateMessage(int PlayerID, String Msg)
@@ -7479,7 +7490,7 @@ reliable client function PlayStartupMessage(byte StartupStage)
 		CountdownMessage="Match begins in "$(261-StartupStage)$" - "$ReadyMessage;
 		bMatchcountdownStarted = true;
 	}
-	else if(bMatchcountdownStarted && StartupStage >= 0)
+	else if(bMatchcountdownStarted && StartupStage < 5)
 		CountdownMessage="Match begins in "$(5-StartupStage)$" - "$ReadyMessage;
 
 	Rx_HUD(myHUD).CanvasMain.SetSubtitle("");

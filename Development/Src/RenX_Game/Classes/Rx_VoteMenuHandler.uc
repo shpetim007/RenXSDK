@@ -95,7 +95,11 @@ function Display(Rx_HUD H)
 	if(NumPages != TempNumPages) NumPages = TempNumPages; // why?
 
 	if(choices.length < 1)
+	{
+		if(H.CanvasMain!=None)
+			H.CanvasMain.SetSideMenuVisible(false);
 		return;
+	}
 	//DisplayChoices(H, choices, NumPages);
 
 	Rx_HUD(PlayerOwner.myHUD).CreateVoteMenuArray(choices);
