@@ -54,6 +54,7 @@ var Rx_HUD_CanvasMain CanvasMain;
 var Rx_HUD_CanvasFrontEnd CanvasFrontEnd;
 var Rx_HUD_CanvasPauseMenu CanvasPauseMenu;
 var Rx_HUD_CanvasPrompt CanvasPrompt;
+var Rx_HUD_CanvasNotice CanvasNotice;
 var bool bUsingCanvasHUD;
 var bool bCanvasResultsActive, bCanvasPausedGame;
 
@@ -579,7 +580,14 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 		// short LocalMessage lifetime; keep them readable in the Canvas feed.
 		if(MessageType == 3)
 			LifeTime = FMax(LifeTime,7.0);
-		CanvasMain.AddMessage(fMsg, LifeTime, MessageType);
+		if(MessageType==5)
+		{
+			if(CanvasNotice==None)
+				CanvasNotice = new class'Rx_HUD_CanvasNotice';
+			CanvasNotice.Enqueue(Msg,MsgType=='AdminWarn' || MsgType=='PM_AdminWarn');
+		}
+		else
+			CanvasMain.AddMessage(fMsg, LifeTime, MessageType);
 	}
 	if(CanvasMain != None && (MsgType == 'Say' || MsgType == 'TeamSay' || MsgType == 'Special'
 		|| MsgType == 'Commander' || MsgType == 'PM' || MsgType == 'PM_Loopback'
@@ -1135,7 +1143,17 @@ function bool TryShowHUD()
 
 
 //Called every tick the HUD should be updated
-event PostRender() 
+event PostRender()
+{
+	RenderHUDLayers();
+	if(CanvasNotice!=None)
+	{
+		CanvasNotice.Update(RenderDelta,self);
+		CanvasNotice.Render();
+	}
+}
+
+function RenderHUDLayers()
 {
 	local float XL, YL, YPos;
 	local font TempFont;
@@ -3606,6 +3624,16 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 	if(EventType == IE_Repeat)
 		bPress = NavKey == 'Up' || NavKey == 'Down' || NavKey == 'Left' || NavKey == 'Right'
 			|| NavKey == 'Delete' || NavKey == 'BackSpace';
+	if(CanvasNotice!=None && CanvasNotice.bEnabled)
+	{
+		if(bPress)
+		{
+			CanvasNotice.HandleKey(NavKey,MX,MY);
+			if(CanvasNotice.Notices.Length==0)
+				CanvasNotice = None;
+		}
+		return true;
+	}
 	if(CanvasFrontEnd != None || (CanvasPauseMenu != None && CanvasPauseMenu.bEnabled))
 	{
 		Settings = CanvasFrontEnd!=None ? CanvasFrontEnd.SettingsMenu : CanvasPauseMenu.SettingsMenu;
@@ -3661,6 +3689,8 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 
 function bool HandleCanvasChar(string Ch)
 {
+	if(CanvasNotice!=None && CanvasNotice.bEnabled)
+		return true;
 	if(CanvasFrontEnd != None)
 	{
 		CanvasFrontEnd.HandleChar(Ch);

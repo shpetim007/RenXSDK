@@ -261,7 +261,7 @@ function Render()
 	}
 	Drag();
 	bDirty = Dirty();
-	Hint = StatusText;
+	Hint = (Keys.bChanged && !Changed(CS_Canvas)) ? "" : StatusText;
 	if(Hint=="")
 	{
 		if(bDirty)

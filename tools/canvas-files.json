@@ -22,6 +22,7 @@
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasMain.uc": null,
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasMap.uc": null,
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasMultiplayer.uc": null,
+  "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasNotice.uc": null,
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasPauseMenu.uc": null,
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasPrompt.uc": null,
   "Development/Src/RenX_Game/Classes/Rx_HUD_CanvasRespawn.uc": null,

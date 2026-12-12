@@ -5,6 +5,7 @@ class Rx_HUD_CanvasBindings extends Rx_HUD_CanvasView dependsOn(Input);
 const PageSize=12;
 
 var array<KeyBind> Draft;
+var array<int> Slots;
 var int First, Choice, Slot, Count;
 var bool bCapturing, bChanged, bAccept, bFocused;
 var name Conflict;
@@ -15,6 +16,7 @@ function Initialize(Rx_Controller OwnerPC)
 	Draft = OwnerPC.PlayerInput.Bindings;
 	Count = class'Rx_GFxFrontEnd_Settings'.default.BindingList.Length;
 	Choice = Clamp(Choice,0,Max(0,Count-1));
+	RefreshSlots();
 	bCapturing = false;
 	bChanged = false;
 	Conflict = 'None';
@@ -52,20 +54,68 @@ function bool Matches(int I, string Command)
 	return InStr(Chain,"|"$Repl(Caps(Command)," ","")$"|")>=0;
 }
 
-function int FindBind(int Row, int Column)
+// Search the binding list only when it changes. Rendering the input tab
+// otherwise scans every command chain for every visible slot each frame.
+function RefreshSlots()
 {
+	local int Row, I, Column;
 	local string Command;
-	local int I;
-	Command = CommandFor(Row);
-	if(Command!="")
-		for(I=0; I<Draft.Length; ++I)
+	Slots.Length = Count*2;
+	for(Row=0; Row<Count; ++Row)
+	{
+		Slots[Row*2] = -1;
+		Slots[Row*2+1] = -1;
+		Command = CommandFor(Row);
+		if(Command=="")
+			continue;
+		Column = 0;
+		for(I=0; I<Draft.Length && Column<2; ++I)
 			if(Matches(I,Command))
 			{
-				if(Column==0)
-					return I;
-				--Column;
+				Slots[Row*2+Column] = I;
+				++Column;
 			}
-	return -1;
+	}
+}
+
+function int FindBind(int Row, int Column)
+{
+	if(Row<0 || Row>=Count || Column<0 || Column>1)
+		return -1;
+	return Slots[Row*2+Column];
+}
+
+function string CaptionFor(name Key)
+{
+	switch(Key)
+	{
+		case 'LeftMouseButton': return "Left mouse";
+		case 'RightMouseButton': return "Right mouse";
+		case 'MiddleMouseButton': return "Middle mouse";
+		case 'MouseScrollUp': return "Wheel up";
+		case 'MouseScrollDown': return "Wheel down";
+		case 'ThumbMouseButton': return "Mouse 4";
+		case 'ThumbMouseButton2': return "Mouse 5";
+		case 'XboxTypeS_LeftThumbstick': return "Left stick";
+		case 'XboxTypeS_RightThumbstick': return "Right stick";
+		case 'XboxTypeS_LeftTrigger': return "LT";
+		case 'XboxTypeS_RightTrigger': return "RT";
+		case 'XboxTypeS_LeftShoulder': return "LB";
+		case 'XboxTypeS_RightShoulder': return "RB";
+	}
+	if(Left(string(Key),10) ~= "XboxTypeS_")
+		return "Pad "$Repl(Mid(string(Key),10),"_"," ");
+	return string(Key);
+}
+
+function string BindingTitle(int Index)
+{
+	local int I;
+	for(I=0; I<Count; ++I)
+		if(Draft[Index].Command ~= CommandFor(I))
+			return ActionTitle(I);
+	// Keep every part of a compound command visible during conflict review.
+	return Draft[Index].Command;
 }
 
 function int Bound(name Key)
@@ -98,7 +148,7 @@ function Render()
 		{
 			X = 871+Column*179;
 			Index = FindBind(Row,Column);
-			Caption = Index<0 ? "-" : string(Draft[Index].Name);
+			Caption = Index<0 ? "-" : CaptionFor(Draft[Index].Name);
 			if(Region('Key',Row*2+Column,X,Y,176,27) || (bFocused && Row==Choice && Column==Slot))
 				Rect(X,Y,176,26,Highlight);
 			Label(Caption,X+4,Y+3,168,21,(bFocused && Row==Choice && Column==Slot) ? Bright : Ink,1);
@@ -145,8 +195,8 @@ function Capture(name Key)
 		}
 		Conflict = Key;
 		bAccept = false;
-		Message = string(Key)$" is assigned to "$Draft[NewIndex].Command$
-			(OldIndex<0 ? ". Replace that binding?" : (". Swap it with "$Draft[OldIndex].Name$"?"));
+		Message = CaptionFor(Key)$" is assigned to "$BindingTitle(NewIndex)$
+			(OldIndex<0 ? ". Replace that binding?" : (". Swap it with "$CaptionFor(Draft[OldIndex].Name)$"?"));
 		return;
 	}
 	Bind(Key);
@@ -177,6 +227,7 @@ function Bind(name Key)
 		Draft.AddItem(Entry);
 	}
 	Message = "Binding changed. Apply to save.";
+	RefreshSlots();
 	bChanged = true;
 }
 
@@ -193,6 +244,7 @@ function ClearBind()
 	}
 	Draft.Remove(N,1);
 	Message = "Binding cleared. Apply to save.";
+	RefreshSlots();
 	bChanged = true;
 }
 
