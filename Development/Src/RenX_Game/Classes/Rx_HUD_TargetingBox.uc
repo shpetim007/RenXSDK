@@ -530,6 +530,8 @@ function DrawInteractText()
 	else
 		Y -= 10 * (GetResolutionModifier());
 
+	if(RenxHud.CanvasMain!=None && RenxHud.CanvasMain.MoveInteractionPrompt(Text,X,Y,Xlen))
+		return;
 	Canvas.DrawColor = ColorGreen;
 	Canvas.SetPos(X,Y,0);
 	Canvas.DrawText(Text,,(GetResolutionModifier()),(GetResolutionModifier()));

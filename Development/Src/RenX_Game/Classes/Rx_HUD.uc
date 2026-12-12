@@ -51,6 +51,7 @@ var Rx_HUD_AutoBalance autoBalancer;
 var Rx_HUD_DominationBar_Comp DominationBar; 
 var Rx_HUD_Cursor RxCursor;
 var Rx_HUD_CanvasMain CanvasMain;
+var Rx_HUD_CanvasScorePanel CanvasScorePanel;
 var Rx_HUD_CanvasFrontEnd CanvasFrontEnd;
 var Rx_HUD_CanvasPauseMenu CanvasPauseMenu;
 var Rx_HUD_CanvasPrompt CanvasPrompt;
@@ -971,6 +972,13 @@ function CreateHudCompoenents()
 	}
 }
 
+// Network clients can receive their HUD before both team objects replicate.
+function bool CanDrawAutoBalance()
+{
+	return autoBalancer!=None && Rx_GRI(WorldInfo.GRI)!=None && WorldInfo.GRI.Teams.Length>=2 &&
+		Rx_TeamInfo(WorldInfo.GRI.Teams[0])!=None && Rx_TeamInfo(WorldInfo.GRI.Teams[1])!=None;
+}
+
 function UpdateHudCompoenents(float DeltaTime, Rx_HUD HUD)
 {
 	Rx_PlayerInput(Rx_Controller(PlayerOwner).PlayerInput).setRenxHudSize(HUD.Canvas.SizeX,HUD.Canvas.SizeY);
@@ -983,7 +991,7 @@ function UpdateHudCompoenents(float DeltaTime, Rx_HUD HUD)
 	if(DrawCText && CommandText != None)	CommandText.Update(DeltaTime,HUD);
 	if(HUDVignette != none) HUDVignette.Update(DeltaTime,HUD);
 
-	if(autoBalancer != None) autoBalancer.Update(DeltaTime, HUD);
+	if(CanDrawAutoBalance()) autoBalancer.Update(DeltaTime, HUD);
 
 	if(MarqueeManager != None) MarqueeManager.Update(DeltaTime, HUD);
 	if(DominationBar != none) DominationBar.Update(DeltaTime,HUD);
@@ -1009,7 +1017,7 @@ function DrawHudCompoenents()
 	if(DrawCaptureProgress && CaptureProgress != None)	CaptureProgress.Draw();
 	if(HUDVignette != none) HUDVignette.Draw();
 	
-	if(autoBalancer != None) autoBalancer.Draw();
+	if(CanDrawAutoBalance()) autoBalancer.Draw();
 	if(MarqueeManager != none) MarqueeManager.Draw();
 	if(DominationBar != none) DominationBar.Draw();
 	if(CanvasMain != none) CanvasMain.Draw();
@@ -1327,7 +1335,8 @@ function RenderHUDLayers()
 		if(DrawCText && CommandText != none)
 			CommandText.Draw();
 
-		if((PlayerOwner.Pawn != None || PlayerOwner.PlayerReplicationInfo.bIsSpectator) && bShowScorePanel)
+		if(bShowScorePanel && (PlayerOwner.Pawn!=None ||
+			(PlayerOwner.PlayerReplicationInfo!=None && PlayerOwner.PlayerReplicationInfo.bIsSpectator)))
 			DrawNewScorePanel();
 	}
 	
@@ -1775,6 +1784,15 @@ function DrawNewScorePanel()
 	local float ResScaleY; 
 	local CanvasIcon Temp_Icon;
 	
+	if(CanvasMain!=None)
+	{
+		if(CanvasScorePanel==None)
+			CanvasScorePanel = new class'Rx_HUD_CanvasScorePanel';
+		CanvasScorePanel.Update(0,self);
+		CanvasScorePanel.Draw();
+		return;
+	}
+
 	// If we have no GRI, no point in drawing the score panel.
 	if(WorldInfo.GRI == none)
 		return;
@@ -3013,7 +3031,9 @@ function LocalizedMessage
 		switch (switch)
 		{
 		case 1: // Player Connected
-			AddTeamJoinMessage(RelatedPRI_1, UTTeamInfo(RelatedPRI_1.Team));   // Team join messages don't get sent for connected players, so emulate one.
+			// A connecting player can be announced before team assignment.
+			if(RelatedPRI_1!=None && RelatedPRI_1.Team!=None)
+				AddTeamJoinMessage(RelatedPRI_1, UTTeamInfo(RelatedPRI_1.Team));
 			// FALLTHRU
 		case 2: // Name Change
 		case 4: // Player Disconnected
@@ -3057,10 +3077,7 @@ function AddKillMessage(PlayerReplicationInfo Killer, PlayerReplicationInfo Kill
 		}
 	}
 
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(htmlMsg, 8.0, 4);
-	else
-		HudMovie.AddGameEventMessage(htmlMsg);
+	RouteGameEvent(htmlMsg,8.0);
 }
 
 function string GetSimpleKillMessage(PlayerReplicationInfo Killer, PlayerReplicationInfo Killed, optional class<Rx_DmgType> DmgType)
@@ -3101,104 +3118,90 @@ function string GetSimpleKillMessage(PlayerReplicationInfo Killer, PlayerReplica
 	return htmlMsg;
 }
 
+// Canvas parses the same escaped names and team-colour spans as Scaleform.
+function RouteGameEvent(string Text, optional float Lifetime=10.0)
+{
+	if(CanvasMain!=None)
+		CanvasMain.AddMessage(Text,Lifetime,4);
+	else if(HudMovie!=None)
+		HudMovie.AddGameEventMessage(Text);
+}
+
 function AddBuildingKillMessage(PlayerReplicationInfo Killer, Rx_Building_Team_Internals Building, optional class<Rx_DmgType> DmgType)
 {
-	if(CanvasMain != None)
-	{
-		if(KillFeedMode == 1 && DmgType != None && DmgType.default.WeaponName != "")
-			CanvasMain.AddMessage("* "$ GetColouredName(Killer) $" destroyed the "$ Building.GetBuildingName() $" ("$DmgType.default.WeaponName$")*", 10.0, 4);
-		else
-			CanvasMain.AddMessage("* "$ GetColouredName(Killer) $" destroyed the "$ Building.GetBuildingName() $" *", 10.0, 4);
-	}
-	else if(KillFeedMode == 1 && DmgType != None && DmgType.default.WeaponName != "")
-		HudMovie.AddGameEventMessage("* "$ GetColouredName(Killer) $" destroyed the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> ("$DmgType.default.WeaponName$")*");
+	if(Building==None)
+		return;
+	if(KillFeedMode == 1 && DmgType != None && DmgType.default.WeaponName != "")
+		RouteGameEvent("* "$ GetColouredName(Killer) $" destroyed the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> ("$DmgType.default.WeaponName$")*");
+
 	else
-		HudMovie.AddGameEventMessage("* "$ GetColouredName(Killer) $" destroyed the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> *");
+		RouteGameEvent("* "$ GetColouredName(Killer) $" destroyed the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> *");
 }
 
 function AddBuildingReviveMessage(PlayerReplicationInfo Reviver, Rx_Building_Team_Internals Building)
 {
-	if(CanvasMain != None)
-		CanvasMain.AddMessage("* "$ GetColouredName(Reviver) $" restored the "$ Building.GetBuildingName() $" *", 10.0, 4);
-	else
-		HudMovie.AddGameEventMessage("* "$ GetColouredName(Reviver) $" restored the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> *");
+	if(Building==None)
+		return;
+	RouteGameEvent("* "$ GetColouredName(Reviver) $" restored the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font> *");
 }
 
 function AddTechBuildingCaptureMessage(PlayerReplicationInfo Capturer, Rx_Building_Team_Internals Building, byte CapturingTeam)
 {
-	if(CanvasMain != None && Capturer != None)
-		CanvasMain.AddMessage(GetColouredName(Capturer) $" captured the "$ Building.GetBuildingName(), 10.0, 4);
-	else if(CanvasMain != None)
-		CanvasMain.AddMessage(class'Rx_Game'.static.GetTeamName(CapturingTeam) $" captured the "$ Building.GetBuildingName(), 10.0, 4);
-	else if(Capturer != None)
-		HudMovie.AddGameEventMessage(GetColouredName(Capturer) $" captured the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font>");
+	if(Building==None)
+		return;
+	if (Capturer != None)
+		RouteGameEvent(GetColouredName(Capturer) $" captured the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font>");
 	else
-		HudMovie.AddGameEventMessage("<font color='"$GetTeamColour(CapturingTeam)$"'>"$class'Rx_Game'.static.GetTeamName(CapturingTeam)$"</font> captured the <font color='"$GetTeamColour(Building.TeamID)$"'>"$Building.GetBuildingName()$"</font>");
+		RouteGameEvent("<font color='" $  GetTeamColour(CapturingTeam) $"'>"$ class'Rx_Game'.static.GetTeamName(CapturingTeam) $"</font> captured the <font color='"$ GetTeamColour(Building.TeamID) $"'>"$ Building.GetBuildingName() $"</font>");
 }
+
 function AddTechBuildingLostMessage(PlayerReplicationInfo Capturer, Rx_Building_Team_Internals Building, byte LosingTeam)
 {
 	local byte InstigatingTeam;
+	if(Building==None)
+		return;
 
-	if(CanvasMain != None && Capturer != None)
-		CanvasMain.AddMessage(GetColouredName(Capturer) $" neutralized the "$ Building.GetBuildingName(), 10.0, 4);
-	else if(CanvasMain != None)
-	{
-		InstigatingTeam = LosingTeam == TEAM_GDI ? TEAM_Nod : TEAM_GDI;
-		CanvasMain.AddMessage(class'Rx_Game'.static.GetTeamName(InstigatingTeam) $" neutralized the "$ Building.GetBuildingName(), 10.0, 4);
-	}
-	else if(Capturer != None)
-		HudMovie.AddGameEventMessage(GetColouredName(Capturer) $" neutralized the <font color='"$GetTeamColour(LosingTeam)$"'>"$Building.GetBuildingName()$"</font>");
+	if (Capturer != None)
+		RouteGameEvent(GetColouredName(Capturer) $" neutralized the <font color='"$ GetTeamColour(LosingTeam) $"'>"$ Building.GetBuildingName() $"</font>");
 	else
 	{
 		InstigatingTeam = LosingTeam == TEAM_GDI ? TEAM_Nod : TEAM_GDI;
-		HudMovie.AddGameEventMessage("<font color='"$GetTeamColour(InstigatingTeam)$"'>"$class'Rx_Game'.static.GetTeamName(InstigatingTeam)$"</font> neutralized the <font color='"$GetTeamColour(LosingTeam)$"'>"$Building.GetBuildingName()$"</font>");
+		RouteGameEvent("<font color='" $  GetTeamColour(InstigatingTeam) $"'>"$ class'Rx_Game'.static.GetTeamName(InstigatingTeam) $"</font> neutralized the <font color='"$ GetTeamColour(LosingTeam) $"'>"$ Building.GetBuildingName() $"</font>");
 	}
 }
 
 function AddDeployedMessage(PlayerReplicationInfo Deployer, class<Rx_Weapon_DeployedBeacon> DeployedClass )
 {
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(GetColouredName(Deployer) $" deployed "$ DeployedClass.default.DeployableName, 10.0, 4);
-	else
-		HudMovie.AddGameEventMessage(GetColouredName(Deployer) $" deployed <font color='"$GetTeamColour(Deployer.GetTeamNum())$"'>"$DeployedClass.default.DeployableName$"</font>");
+	if(Deployer==None || DeployedClass==None)
+		return;
+	RouteGameEvent(GetColouredName(Deployer) $" deployed <font color='"$ GetTeamColour(Deployer.GetTeamNum()) $"'>"$ DeployedClass.default.DeployableName $"</font>");
 }
 
 function AddCalledInMessage(PlayerReplicationInfo Caller, class<Rx_Weapon_Airstrike> Airstrike )
 {
-	local string Notice;
-
-	if(Caller == None || Airstrike == None)
+	if(Caller==None || Airstrike==None)
 		return;
-	Notice = GetColouredName(Caller) $" called in <font color='"$GetTeamColour(Caller.GetTeamNum())$"'>"$Airstrike.default.ItemName$"</font>";
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(Notice, 10.0, 4);
-	else if(HudMovie != None)
-		HudMovie.AddGameEventMessage(Notice);
+	RouteGameEvent(GetColouredName(Caller) $" called in <font color='"$ GetTeamColour(Caller.GetTeamNum()) $"'>"$ Airstrike.default.ItemName $"</font>");
 }
 
 function AddDisarmedMessage(PlayerReplicationInfo Disarmer, class<Rx_Weapon_DeployedBeacon> DeployedClass, byte DeployedTeam )
 {
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(GetColouredName(Disarmer) $" disarmed "$ DeployedClass.default.DeployableName, 10.0, 4);
-	else
-		HudMovie.AddGameEventMessage(GetColouredName(Disarmer) $" disarmed <font color='"$GetTeamColour(DeployedTeam)$"'>"$DeployedClass.default.DeployableName$"</font>");
+	if(Disarmer==None || DeployedClass==None)
+		return;
+	RouteGameEvent(GetColouredName(Disarmer) $" disarmed <font color='"$ GetTeamColour(DeployedTeam) $"'>"$ DeployedClass.default.DeployableName $"</font>");
 }
 
 function AddTeamJoinMessage(PlayerReplicationInfo Player, UTTeamInfo NewTeam)
 {
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(Player.PlayerName @ "joined" @ class'Rx_Game'.static.GetTeamName(NewTeam.GetTeamNum()), 8.0, 4);
-	else
-		HudMovie.AddGameEventMessage("<font color='"$GetTeamColour(NewTeam.GetTeamNum())$"'>"$CleanHTMLMessage(Player.PlayerName)$"</font> joined <font color='"$GetTeamColour(NewTeam.GetTeamNum())$"'>"$class'Rx_Game'.static.GetTeamName(NewTeam.GetTeamNum())$"</font>");
+	if(Player==None || NewTeam==None)
+		return;
+	RouteGameEvent("<font color='" $  GetTeamColour(NewTeam.GetTeamNum()) $"'>" $CleanHTMLMessage(Player.PlayerName)$"</font> joined <font color='"$ GetTeamColour(NewTeam.GetTeamNum()) $"'>"$ class'Rx_Game'.static.GetTeamName(NewTeam.GetTeamNum()) $"</font>",8.0);
 }
 
 function AddFakedTeamJoinMessage(string PlayerName, int TeamIndex)
 {
 	LocalPlayer( GetALocalPlayerController().Player).ViewportClient.ViewportConsole.OutputText( PlayerName@class'GameMessage'.Default.NewTeamMessage@ class'Rx_Game'.static.GetTeamName(TeamIndex)$class'GameMessage'.Default.NewTeamMessageTrailer );
-	if(CanvasMain != None)
-		CanvasMain.AddMessage(PlayerName @ "joined" @ class'Rx_Game'.static.GetTeamName(TeamIndex), 8.0, 4);
-	else
-		HudMovie.AddGameEventMessage("<font color='"$GetTeamColour(TeamIndex)$"'>"$CleanHTMLMessage(PlayerName)$"</font> joined <font color='"$GetTeamColour(TeamIndex)$"'>"$class'Rx_Game'.static.GetTeamName(TeamIndex)$"</font>");
+	RouteGameEvent("<font color='" $  GetTeamColour(TeamIndex) $"'>" $CleanHTMLMessage(PlayerName)$"</font> joined <font color='"$ GetTeamColour(TeamIndex) $"'>"$ class'Rx_Game'.static.GetTeamName(TeamIndex) $"</font>",8.0);
 }
 
 function AddDeathMessage(PlayerReplicationInfo Killer, class<DamageType> DmgType)

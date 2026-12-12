@@ -35,7 +35,7 @@ var array<string> HelpLines;
 
 var int LastMatchSecond;
 var string MatchClock;
-var string GameplayTip, InteractionTip;
+var string GameplayTip, InteractionTip, TargetPrompt;
 var Pawn InteractionPawn;
 var float NextInteractionCheck;
 var string SubtitleText;
@@ -120,6 +120,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	Super.Update(DeltaTime, HUD);
 	if(Digits==None)
 		Digits = new class'Rx_HUD_CanvasDigits';
+	TargetPrompt = "";
 	ResolveLayout();
 	UpdateMatchClock(Rx_GRI(HUD.WorldInfo.GRI));
 	if(HUD.PendingBleed>0)
@@ -2181,6 +2182,21 @@ function string ReadInteractionTip(Rx_Controller PC)
 	return "";
 }
 
+// Projected labels can land under the standings or message feeds. Keep
+// the icon on its actor and move the action text only when space is tight.
+function bool MoveInteractionPrompt(string Caption, float X, float Y, float Width)
+{
+	if(Canvas==None || Caption=="")
+		return false;
+	if(X>=0 && X+Width<=Canvas.SizeX && Y>=0 && Y<Canvas.SizeY*0.96
+		&& (!RenxHud.bShowScorePanel || X+Width<Canvas.SizeX*0.59)
+		&& (Messages.Length==0 || X>Canvas.SizeX*0.60 || Y>Canvas.SizeY*0.46)
+		&& (VoteText=="" || Y>=(10+LayoutVerticalSafeZone+LayoutVerticalOffset)*GetScale()+62*VoteScale()))
+		return false;
+	TargetPrompt = Caption;
+	return true;
+}
+
 function DrawTipsAndSubtitles()
 {
 	local float S;
@@ -2199,10 +2215,16 @@ function DrawTipsAndSubtitles()
 			InteractionTip = ReadInteractionTip(Rx_Controller(RenxHud.PlayerOwner));
 			NextInteractionCheck = RenxHud.WorldInfo.TimeSeconds+0.15;
 		}
-		if(InteractionTip!="" && !bShowLoading && !bShowSideMenu && !bShowHelp &&
+		if(!bShowLoading && !bShowSideMenu && !bShowHelp &&
 			RenxHud.CanvasPrompt==None && RenxHud.CanvasNotice==None)
-			DrawTextAt(InteractionTip,Canvas.SizeX*0.5+LayoutHorizontalOffset*S,
-				Canvas.SizeY*0.65+LayoutVerticalOffset*S,NeutralColor,0.55*S,1,Canvas.SizeX*0.60);
+		{
+			if(TargetPrompt!="")
+				DrawTextAt(TargetPrompt,Canvas.SizeX*0.5+LayoutHorizontalOffset*S,
+					Canvas.SizeY*0.60+LayoutVerticalOffset*S,HealthColor,0.51*S,1,Canvas.SizeX*0.46);
+			if(InteractionTip!="" && InteractionTip!=TargetPrompt)
+				DrawTextAt(InteractionTip,Canvas.SizeX*0.5+LayoutHorizontalOffset*S,
+					Canvas.SizeY*0.65+LayoutVerticalOffset*S,NeutralColor,0.55*S,1,Canvas.SizeX*0.60);
+		}
 		return;
 	}
 	if(GameplayTip != "" && RenxHud.PlayerOwner.PlayerReplicationInfo!=None &&
