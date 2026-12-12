@@ -14,6 +14,39 @@ import zipfile
 import canvas
 
 
+class DistributionTest(unittest.TestCase):
+    def test_manifest_covers_canvas_classes_and_hooks(self):
+        classes = canvas.ROOT / "Development/Src"
+        required = {p.relative_to(canvas.ROOT).as_posix()
+                    for p in classes.glob("RenX_*/*/Rx_HUD_Canvas*.uc")}
+        required.update("Development/Src/RenX_Game/Classes/" + f for f in (
+            "Rx_HUD_Config.uc", "Rx_HUD.uc", "Rx_Controller.uc", "Rx_PlayerInput.uc",
+            "Rx_Game_MainMenu.uc", "Rx_GameViewportClient.uc"))
+        required.add("Development/Src/RenX_Coop/classes/Rx_HUD_Survival.uc")
+        required.add("UDKGame/Config/DefaultRenegadeX.ini")
+        names = set()
+        for name, base, data in canvas.sources():
+            with self.subTest(source=name):
+                self.assertNotIn(name.casefold(), names)
+                names.add(name.casefold())
+                if base is not None:
+                    self.assertRegex(base, r"^[a-f0-9]{64}$")
+                    self.assertNotEqual(canvas.digest(data), base)
+                self.assertNotIn(b"Rx_CanvasProbe", data)
+        self.assertFalse({name.casefold() for name in required} - names)
+
+    def test_shipped_zip_round_trip(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "canvas.zip"
+            with contextlib.redirect_stdout(io.StringIO()):
+                canvas.bundle(path)
+            with zipfile.ZipFile(path) as archive:
+                self.assertIsNone(archive.testzip())
+                self.assertEqual(archive.namelist(), [name for name, _, _ in canvas.sources()])
+                for name, _, data in canvas.sources():
+                    self.assertEqual(archive.read(name), data.replace(b"\n", b"\r\n"))
+
+
 class OverlayTest(unittest.TestCase):
     existing = "Development/Src/Example/Classes/Example.uc"
     added = "Development/Src/Example/Classes/Panel.uc"
