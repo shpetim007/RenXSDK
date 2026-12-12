@@ -33,6 +33,8 @@ var array<CanvasHUDMessage> Messages;
 var array<MenuOption> MenuOptions;
 var array<string> HelpLines;
 
+var int LastMatchSecond;
+var string MatchClock;
 var string GameplayTip, InteractionTip;
 var Pawn InteractionPawn;
 var float NextInteractionCheck;
@@ -119,6 +121,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	if(Digits==None)
 		Digits = new class'Rx_HUD_CanvasDigits';
 	ResolveLayout();
+	UpdateMatchClock(Rx_GRI(HUD.WorldInfo.GRI));
 	if(HUD.PendingBleed>0)
 	{
 		BleedEffect = HUD.PendingBleed;
@@ -1072,16 +1075,31 @@ function DrawSpectatorInfo()
 	DrawTextAt(SpectatorHint, X+W*0.5,Y+24*S,ColorWhite,0.34*S,1,W-10*S);
 }
 
+// GFx updates the co-op score baseline as the clock crosses each minute.
+// Keep it running when a full-screen Canvas view hides the command strip.
+function UpdateMatchClock(Rx_GRI GRI)
+{
+	local int Seconds;
+	local Rx_PRI LocalPRI;
+
+	if(GRI==None)
+		return;
+	Seconds = Max(0,GRI.TimeLimit>0 ? GRI.RemainingTime : GRI.ElapsedTime);
+	if(Seconds==LastMatchSecond && MatchClock!="")
+		return;
+	LastMatchSecond = Seconds;
+	MatchClock = TwoDigits(Seconds/3600)$":"$TwoDigits((Seconds/60)%60)$":"$TwoDigits(Seconds%60);
+	if(Seconds%60==0)
+	{
+		LocalPRI = Rx_PRI(RenxHud.PlayerOwner.PlayerReplicationInfo);
+		if(LocalPRI!=None)
+			LocalPRI.UpdateScoreLastMinutes();
+	}
+}
+
 function MatchLabels(Rx_GRI GRI, out string GameState, out string TimerText)
 {
-	local int Seconds, Minutes;
-
-	if(GRI.TimeLimit > 0)
-		Seconds = Max(0, GRI.RemainingTime);
-	else
-		Seconds = Max(0, GRI.ElapsedTime);
-	Minutes = Seconds / 60;
-	TimerText = TwoDigits(Minutes) $ ":" $ TwoDigits(Seconds % 60);
+	TimerText = MatchClock;
 	if(GRI.bMatchIsOver)
 		GameState="GAME OVER";
 	else if(GRI.TimeStatus != "")
