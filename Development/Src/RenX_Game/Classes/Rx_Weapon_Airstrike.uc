@@ -44,6 +44,8 @@ var private int      CurrentProgress;
 var() Color   PanelColor;
 var int AirstrikeCooldown;
 
+var bool bIgnoreInEnemyBaseRestriction;
+
 // stubbed out, so the weapon can work properly
 simulated function bool HasAnyAmmo() { return true; }
 simulated function bool HasAmmo( byte FireModeNum, optional int Amount ) { return true; }
@@ -129,7 +131,9 @@ simulated function bool CanSetAirstrike()
 	local Actor hit;
 	local float sangle;
 	local Rx_Weapon_DeployedBeacon beacon;
-	
+	local Byte airstrikeTeam;
+	local class<Volume> SearchClass;
+	local Volume V;
 	
 	// get aiming direction
 	aimdir = Instigator.GetBaseAimRotation();
@@ -147,17 +151,37 @@ simulated function bool CanSetAirstrike()
 	if(Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime > 0 
 				&& (WorldInfo.Timeseconds - Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime < Rx_MapInfo(WorldInfo.GetMapInfo()).AirStrikeCoolDown)) 
 	{
-				Rx_Controller(Instigator.Controller).CTextMessage("Next Airstrike available in "$int(Rx_MapInfo(WorldInfo.GetMapInfo()).AirStrikeCoolDown - (WorldInfo.Timeseconds - Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime))$" seconds",'Red',45);
+		Rx_Controller(Instigator.Controller).CTextMessage("Next Airstrike available in "$int(Rx_MapInfo(WorldInfo.GetMapInfo()).AirStrikeCoolDown - (WorldInfo.Timeseconds - Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime))$" seconds",'Red',45);
 		//Rx_Controller(Instigator.Controller).ClientMessage("Next Airstrike available in "$int(default.AirstrikeCooldown - (WorldInfo.Timeseconds - Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime))$" seconds");
-		return false; 
-	}
-	
-	foreach DynamicActors(class'Rx_Weapon_DeployedBeacon', beacon) {
-		if(VSizeSq(beacon.location - hitloc) < 16000000) {
-			Rx_Controller(Instigator.Controller).ClientMessage("Area not safe: This location is too close to a beacon!");
-			return false;   
+		return false;
+    }
+
+    airstrikeTeam = Rx_Pawn(Instigator).PlayerReplicationInfo.Team.GetTeamNum();
+    foreach DynamicActors(class'Rx_Weapon_DeployedBeacon', beacon) 
+	{
+		if(airstrikeTeam == beacon.TeamNum && VSizeSq(beacon.location - hitloc) < 16000000) 
+		{
+				Rx_Controller(Instigator.Controller).ClientMessage("Area not safe: This location is too close to a beacon!");
+				return false;
 		}
-	} 
+	}
+
+	// search anti-team volume
+	SearchClass = airstrikeTeam == 0 ? class'Rx_Volume_TeamBase_Nod' : class'Rx_Volume_TeamBase_GDI';
+	if (!bIgnoreInEnemyBaseRestriction)
+	{
+		ForEach AllActors(class'Volume', V)
+		{
+			if (V.Class.Name != SearchClass.Name) continue;
+
+			// this is enemy team volume, we don't want to airstrike in enemy base
+			if (V.EncompassesPoint(hitLoc))
+			{
+				Rx_Controller(Instigator.Controller).ClientMessage("Area not safe: No clearance to airstrike in enemy territory!");
+				return false;
+			}
+		}
+	}
 
 	// save location
 	AirstrikeLocation = hitloc;
@@ -447,7 +471,6 @@ reliable server function ServerDeploy(rotator rot)
 {
 	local Rx_Airstrike as;
 
-
 	if(Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime > 0 
 				&& (WorldInfo.Timeseconds - Rx_TeamInfo(Rx_Pawn(Instigator).PlayerReplicationInfo.Team).LastAirstrikeTime < Rx_MapInfo(WorldInfo.GetMapInfo()).AirStrikeCoolDown)) 
 	{
@@ -459,6 +482,8 @@ reliable server function ServerDeploy(rotator rot)
 	`log("Deploying AS at=" $ AirstrikeLocation $ " rot=" $ rot);
 	as = Spawn(class'Rx_Airstrike', Instigator.Controller, , AirstrikeLocation, rot, , false);
 	as.Init(AirstrikeType);
+
+	BroadcastLocalizedMessage(class'Rx_Message_Airstrike',-1,Rx_Pawn(Instigator).PlayerReplicationInfo,,self.Class);
 
 	// remove this weapon from inventory
 	Rx_InventoryManager(Instigator.InvManager).RemoveWeaponOfClass(self.Class);	
