@@ -105,8 +105,13 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 	BoxW -= 5;
 	Y += (H-Side)*0.5;
 	Rect(BoxX-1,Y-1,BoxW+2,Side+2,Border);
-	Picture(bDisabled ? Texture2D'RenXResources.DropDownBG_Disabled' : Texture2D'RenXResources.DropDownBG_up',
-		BoxX,Y,BoxW,Side);
+	if(bDisabled)
+	{
+		Rect(BoxX,Y,BoxW,Side,Backdrop);
+		C = Dim;
+	}
+	else
+		Picture(Texture2D'RenXResources.DropDownBG_up',BoxX,Y,BoxW,Side);
 	if(Kind==CFK_Step)
 	{
 		Label(Caption,BoxX+21,Y+(Side-TextH)*0.5,BoxW-42,TextH,C,1);

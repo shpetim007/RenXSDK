@@ -7,11 +7,11 @@ enum ECanvasOption
 	CS_Resolution, CS_Mode, CS_Preset, CS_AA, CS_Filter, CS_Gamma, CS_Vsync, CS_MSAA,
 	CS_Blur, CS_Lights, CS_Shadows, CS_Texture, CS_Detail, CS_Mesh, CS_Effects, CS_ShadowQuality,
 	CS_EnvShadows, CS_Composite, CS_Directional, CS_Projectile, CS_Bloom, CS_Threshold, CS_DOF, CS_AO,
-	CS_Flares, CS_Distortion, CS_Drop, CS_StaticDecals, CS_DynamicDecals, CS_SmoothFPS, CS_Gore, CS_FOV, CS_FPS,
+	CS_Flares, CS_Distortion, CS_Drop, CS_StaticDecals, CS_DynamicDecals, CS_SmoothFPS, CS_Gore, CS_PhysX, CS_FOV, CS_FPS,
 	CS_SFX, CS_Music, CS_Ambient, CS_Dialogue, CS_EVA, CS_Hit, CS_Autoplay, CS_Kill,
 	CS_Mouse, CS_Pad, CS_Smoothing, CS_Invert, CS_Hand, CS_Reverse, CS_ADS, CS_Crouch, CS_Sprint,
 	CS_HUDScale, CS_Map, CS_GameInfo, CS_TeamInfo, CS_Personal, CS_PTScene, CS_PT, CS_Score,
-	CS_TeamColors, CS_Radio, CS_Beacon, CS_Crosshair, CS_Canvas
+	CS_TeamColors, CS_Radio, CS_Beacon, CS_Crosshair, CS_Tips, CS_Canvas
 };
 
 var Rx_SystemSettingsHandler S;
@@ -148,6 +148,7 @@ function Initialize()
 	Draft[CS_DynamicDecals] = int(S.DynamicDecals);
 	Draft[CS_SmoothFPS] = int(S.GetEnableSmoothFramerate());
 	Draft[CS_Gore] = int(S.GetEnableGore());
+	Draft[CS_PhysX] = int(!S.GetDisablePhysXHardwareSupport());
 	Draft[CS_FOV] = Round(S.GetFOV());
 	Draft[CS_FPS] = Round(S.GetFPSSetting());
 
@@ -171,6 +172,7 @@ function Initialize()
 	Draft[CS_Sprint] = int(S.GetToggleSprint());
 
 	Draft[CS_HUDScale] = Round(S.HUDScale);
+	Draft[CS_Tips] = int(RenxHud.ShowBasicTips);
 	Draft[CS_Map] = int(S.bMinimap);
 	Draft[CS_GameInfo] = int(S.bGameInfo);
 	Draft[CS_TeamInfo] = int(S.bTeamInfo);
@@ -393,6 +395,7 @@ function ResetDefaults(int TabIndex)
 			break;
 		case 3:
 			Draft[CS_HUDScale] = 100;
+			Draft[CS_Tips] = 1;
 			for(I=CS_Map; I<=CS_Personal; ++I)
 				Draft[I] = 1;
 			Draft[CS_PTScene] = 0;
@@ -445,6 +448,7 @@ function ApplyVideo()
 	if(Changed(CS_Vsync)) S.SetUseVsync(Draft[CS_Vsync]!=0);
 	if(Changed(CS_MSAA)) S.SetbAllowD3D9MSAA(Draft[CS_MSAA]!=0);
 	if(Changed(CS_Gore)) S.SetEnableGore(Draft[CS_Gore]!=0);
+	if(Changed(CS_PhysX)) S.SetDisablePhysXHardwareSupport(Draft[CS_PhysX]==0);
 	if(Changed(CS_Projectile)) S.SetProjectileLights(Draft[CS_Projectile]!=0);
 	if(Changed(CS_Threshold)) S.SetBloomThreshold(Draft[CS_Threshold]*0.01);
 	if(Changed(CS_SmoothFPS)) S.SetEnableSmoothFramerate(Draft[CS_SmoothFPS]!=0);
@@ -519,6 +523,11 @@ function ApplyInterface()
 	local int I;
 
 	if(Changed(CS_HUDScale)) S.HUDScale = Draft[CS_HUDScale];
+	if(Changed(CS_Tips))
+	{
+		RenxHud.ShowBasicTips = Draft[CS_Tips]!=0;
+		RenxHud.SaveConfig();
+	}
 	S.bMinimap = Draft[CS_Map]!=0;
 	S.bGameInfo = Draft[CS_GameInfo]!=0;
 	S.bTeamInfo = Draft[CS_TeamInfo]!=0;

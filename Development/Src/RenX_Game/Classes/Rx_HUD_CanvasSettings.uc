@@ -133,6 +133,7 @@ function Video()
 			Option(CS_FOV,"Field of view",5.5,120,CFK_Range,60,true);
 			Option(CS_SmoothFPS,"Frame rate smoothing",6.5,,,,true);
 			Option(CS_FPS,"Frame rate limit",7.5,300,CFK_Range,30,true);
+			Option(CS_PhysX,"Hardware PhysX (restart)",8.5,,,,true);
 			break;
 	}
 	Label("Page Up / Down changes the advanced settings page.",149,580,470,22,Dim);
@@ -211,19 +212,20 @@ function InterfaceOptions()
 	local string Prefix;
 
 	Label("[ INTERFACE ]",140,197,477,24,Ink,1);
-	Field(CS_HUDScale,"HUD scale",Draft[CS_HUDScale],75,125,CFK_Range,145,225,477,28);
-	Field(CS_Map,"Minimap",Draft[CS_Map],0,1,CFK_Check,145,254,477,28);
-	Field(CS_GameInfo,"Game information",Draft[CS_GameInfo],0,1,CFK_Check,145,283,477,28);
-	Field(CS_TeamInfo,"Team information",Draft[CS_TeamInfo],0,1,CFK_Check,145,312,477,28);
-	Field(CS_Personal,"Personal information",Draft[CS_Personal],0,1,CFK_Check,145,341,477,28);
-	Field(CS_Score,"Score panel",Draft[CS_Score],0,1,CFK_Check,145,370,477,28);
-	Field(CS_TeamColors,"Team name colours",Draft[CS_TeamColors],0,1,CFK_Check,145,399,477,28);
-	Field(CS_PTScene,"Disable terminal scene",Draft[CS_PTScene],0,1,CFK_Check,145,428,477,28);
-	Field(CS_PT,"Purchase terminal",Draft[CS_PT],0,1,CFK_List,145,457,477,28);
-	Field(CS_Beacon,"Beacon icon",Draft[CS_Beacon],0,1,CFK_List,145,486,477,28);
-	Field(CS_Crosshair,"Crosshair colour",Draft[CS_Crosshair],0,4,CFK_List,145,515,477,28);
-	Field(CS_Radio,"Radio commands",Draft[CS_Radio],0,2,CFK_List,145,544,477,28);
-	Field(CS_Canvas,"HUD and menus",Draft[CS_Canvas],0,1,CFK_List,145,573,477,28);
+	Field(CS_HUDScale,"HUD scale",Draft[CS_HUDScale],75,125,CFK_Range,145,225,477,26);
+	Field(CS_Map,"Minimap",Draft[CS_Map],0,1,CFK_Check,145,252,477,26);
+	Field(CS_GameInfo,"Game information",Draft[CS_GameInfo],0,1,CFK_Check,145,279,477,26);
+	Field(CS_TeamInfo,"Team information",Draft[CS_TeamInfo],0,1,CFK_Check,145,306,477,26);
+	Field(CS_Personal,"Personal information",Draft[CS_Personal],0,1,CFK_Check,145,333,477,26);
+	Field(CS_Tips,"Basic tips",Draft[CS_Tips],0,1,CFK_Check,145,360,477,26);
+	Field(CS_Score,"Score panel",Draft[CS_Score],0,1,CFK_Check,145,387,477,26);
+	Field(CS_TeamColors,"Team name colours",Draft[CS_TeamColors],0,1,CFK_Check,145,414,477,26);
+	Field(CS_PTScene,"Disable terminal scene",Draft[CS_PTScene],0,1,CFK_Check,145,441,477,26);
+	Field(CS_PT,"Purchase terminal",Draft[CS_PT],0,1,CFK_List,145,468,477,26);
+	Field(CS_Beacon,"Beacon icon",Draft[CS_Beacon],0,1,CFK_List,145,495,477,26);
+	Field(CS_Crosshair,"Crosshair colour",Draft[CS_Crosshair],0,4,CFK_List,145,522,477,26);
+	Field(CS_Radio,"Radio commands",Draft[CS_Radio],0,2,CFK_List,145,549,477,26);
+	Field(CS_Canvas,"HUD and menus",Draft[CS_Canvas],0,1,CFK_List,145,576,477,26);
 
 	Prefix = RadioPage==0 ? "Ctrl" : (RadioPage==1 ? "Alt" : "Ctrl + Alt");
 	Pager(RadioPage,"[ CUSTOM RADIO ]  "$Caps(Prefix));
