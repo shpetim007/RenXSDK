@@ -54,6 +54,7 @@ var Rx_HUD_CanvasMain CanvasMain;
 var Rx_HUD_CanvasFrontEnd CanvasFrontEnd;
 var Rx_HUD_CanvasPauseMenu CanvasPauseMenu;
 var bool bUsingCanvasHUD;
+var bool bCanvasResultsActive, bCanvasPausedGame;
 
 var bool DrawCText, DrawTargetBox,DrawPlayerNames,DrawCaptureProgress, DrawFlashHUD; //DrawC_Visuals; 
 
@@ -117,8 +118,13 @@ struct CanvasChatLogEntry
 	var string Text;
 	var Color TextColor;
 	var bool bPrivate;
+	var bool bTeam;
+	var bool bOutgoing;
+	var int PlayerID;
+	var string Timestamp;
 };
 var array<CanvasChatLogEntry> CanvasChatHistory;
+var int CanvasChatSerial;
 var string PlayAreaAnnouncementCount;
 var protected array<Rx_Building> BuildingsGdi;
 var protected array<Rx_Building> BuildingsNod;
@@ -479,7 +485,7 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 	else if (MsgType == 'Radio') {
 		Msg = ParseRadioMessage(Msg);
 
-		if (Rx_PRI(PRI).bIsMyCommander()) {
+		if (Rx_PRI(PRI) != None && Rx_PRI(PRI).bIsMyCommander()) {
 			fMsg = "<font color='" $CommandTextColor $"'>" $ "[Commander]" $ cName $": "$ Msg $"</font>"; 
 		}
 		else {
@@ -581,11 +587,12 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 			LifeTime = FMax(LifeTime,7.0);
 		CanvasMain.AddMessage(fMsg, LifeTime, MessageType);
 	}
-	// The full pause-menu chat history is independent of the short-lived HUD
-	// feed. Keep only actual player/public and private conversations here.
-	if(MsgType == 'Say' || MsgType == 'TeamSay' || MsgType == 'Special'
-		|| MsgType == 'Commander' || MsgType == 'PM' || MsgType == 'PM_Loopback')
-		AddCanvasChatHistory(cName, rMsg, MsgType == 'PM' || MsgType == 'PM_Loopback', PRI);
+	if(CanvasMain != None && (MsgType == 'Say' || MsgType == 'TeamSay' || MsgType == 'Special'
+		|| MsgType == 'Commander' || MsgType == 'PM' || MsgType == 'PM_Loopback'
+		|| MsgType == 'AdminMsg' || MsgType == 'AdminWarn' || MsgType == 'PM_AdminMsg' || MsgType == 'PM_AdminWarn'))
+	{
+		AddCanvasChatHistory(PRI, Msg, MsgType);
+	}
 
 	// Add to currently active GUI | Edit by Yosh : Don't bother spamming the non-HUD chat logs with radio messages... it's pretty pointless for them to be there. 
 
@@ -642,7 +649,7 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 
 function string GetColouredName(PlayerReplicationInfo PRI)
 {
-	if(PRI == none || PRI.Team.GetTeamNum() > 1)
+	if(PRI == none || PRI.Team == none || PRI.Team.GetTeamNum() > 1)
 		return ""; 
 		
 	if (PRI.GetTeamNum() == TEAM_GDI)
@@ -722,12 +729,14 @@ simulated function PostBeginPlay()
 		GraphicAdapterCheck.CheckGraphicAdapter();
 	}
 	
-	if (JukeBox == none)
+	if (JukeBox == None && Rx_MapInfo(WorldInfo.GetMapInfo()) != None
+		&& Rx_MapInfo(WorldInfo.GetMapInfo()).JukeboxClass != None)
 	{
 		JukeBox = new Rx_MapInfo(WorldInfo.GetMapInfo()).JukeboxClass;
 		JukeBox.Init();
 		WorldInfo.MusicComp = JukeBox.MusicComp;
-		WorldInfo.MusicComp.OnAudioFinished = MusicPlayerOnAudioFinished;
+		if(WorldInfo.MusicComp != None)
+			WorldInfo.MusicComp.OnAudioFinished = MusicPlayerOnAudioFinished;
 
 		if(Rx_MapInfo(WorldInfo.GetMapInfo()).DisableMusicAutoPlay)
 		{
@@ -737,7 +746,7 @@ simulated function PostBeginPlay()
 		{
 			`log ("Rx_HUD::Jukebox" @ `showvar(SystemSettingsHandler.bAutostartMusic));
 			//Disable this if we do not want to play on start.
-			if (SystemSettingsHandler.bAutostartMusic) {
+			if (SystemSettingsHandler.bAutostartMusic && WorldInfo.MusicComp != None && JukeBox.JukeBoxList.Length > 0) {
 				if (JukeBox.bShuffled) {
 					JukeBox.PlayShuffled();
 				} else {
@@ -863,28 +872,44 @@ function CreateUIInterface()
 	CreateHudCompoenents();
 }
 
-function AddCanvasChatHistory(string SpeakerName, string Text, bool bPrivate, PlayerReplicationInfo PRI)
+// Keep a bounded, plain-text history. Player IDs distinguish duplicate names.
+function AddCanvasChatHistory(PlayerReplicationInfo PRI, string Text, name Kind)
 {
 	local CanvasChatLogEntry Entry;
-	Entry.SpeakerName = SpeakerName;
+	local int Seconds;
+
+	Seconds = WorldInfo.GRI == None ? 0 : WorldInfo.GRI.ElapsedTime;
+	Entry.Timestamp = string(Seconds / 60)$":"$Right("0"$string(Seconds % 60),2);
+	Entry.PlayerID = PRI == None ? -1 : PRI.PlayerID;
+	Entry.SpeakerName = PRI == None ? "Host" : PRI.PlayerName;
 	Entry.Text = Text;
-	Entry.bPrivate = bPrivate;
-	Entry.TextColor = MakeColor(255,255,255,255);
-	if(bPrivate)
+	Entry.bPrivate = Kind == 'PM' || Kind == 'PM_Loopback' || Kind == 'PM_AdminMsg' || Kind == 'PM_AdminWarn';
+	Entry.bOutgoing = Kind == 'PM_Loopback';
+	Entry.bTeam = Kind == 'TeamSay' || Kind == 'Commander';
+	Entry.TextColor = MakeColor(225,240,250,255);
+	if(Kind == 'AdminMsg' || Kind == 'AdminWarn' || Kind == 'PM_AdminMsg' || Kind == 'PM_AdminWarn')
 	{
-		Entry.TextColor.R = 50; Entry.TextColor.G = 135; Entry.TextColor.B = 255;
+		Entry.SpeakerName = "Admin";
+		Entry.TextColor = MakeColor(255,212,64,255);
 	}
-	else if(PRI != None && PRI.GetTeamNum() == TEAM_GDI)
+	else if(Entry.bPrivate)
+		Entry.TextColor = Entry.bOutgoing ? MakeColor(120,212,255,255) : MakeColor(134,162,255,255);
+	else if(PRI == None || Kind == 'Special')
+		Entry.TextColor = MakeColor(88,255,129,255);
+	else if(Kind == 'Commander')
 	{
-		Entry.TextColor.R = 255; Entry.TextColor.G = 198; Entry.TextColor.B = 0;
+		Entry.SpeakerName = "[C] " $ Entry.SpeakerName;
+		Entry.TextColor = MakeColor(255,134,212,255);
 	}
-	else if(PRI != None && PRI.GetTeamNum() == TEAM_NOD)
-	{
-		Entry.TextColor.R = 235; Entry.TextColor.G = 45; Entry.TextColor.B = 35;
-	}
+	else if(PRI.GetTeamNum() == TEAM_GDI)
+		Entry.TextColor = MakeColor(255,198,0,255);
+	else if(PRI.GetTeamNum() == TEAM_NOD)
+		Entry.TextColor = MakeColor(255,92,79,255);
+
 	CanvasChatHistory.AddItem(Entry);
-	while(CanvasChatHistory.Length > 200)
+	if(CanvasChatHistory.Length > 200)
 		CanvasChatHistory.Remove(0,1);
+	++CanvasChatSerial;
 }
 
 //Create and initialize the HUDMovie.
@@ -928,7 +953,9 @@ function CreateHudCompoenents()
 	HUDVignette = new HUDVignetteClass;
 	HUDVignette.InitMaterial();	 
 	autoBalancer = new AutoBalanceClass;
-	MarqueeManager = new MarqueeClass; 
+	MarqueeManager = new MarqueeClass;
+	if(MarqueeManager != None)
+		MarqueeManager.Update(0.0, self);
 	DominationBar = new DominationBarClass; 
 	RxCursor = new RxCursorClass;
 	if(bUsingCanvasHUD)
@@ -964,7 +991,7 @@ function UpdateHudCompoenents(float DeltaTime, Rx_HUD HUD)
 
 function DrawHudCompoenents()
 {
-	if(CanvasMain!=None && CanvasMain.bShowOverview)
+	if(CanvasMain != None && (CanvasMain.bShowOverview || CanvasMain.bShowFullScoreboard))
 	{
 		// Treat the tactical overview as an exclusive HUD layer. Target boxes,
 		// marquees and other gameplay streams must not bleed through it.
@@ -1044,6 +1071,19 @@ function RemoveMovies()
 
 singular event Destroyed()
 {
+	if(PlayerOwner != None)
+	{
+		bCanvasResultsActive = false;
+		if(CanvasFrontEnd != None)
+			CanvasFrontEnd.LeavePage();
+		if(CanvasPauseMenu != None && CanvasPauseMenu.bEnabled)
+			CloseCanvasPauseMenu();
+		if((CanvasFrontEnd != None || CanvasMain != None) && Rx_PlayerInput(PlayerOwner.PlayerInput) != None)
+		{
+			SetInputCursorActiveNoDelay(false);
+			SetDisableMovementInput(false);
+		}
+	}
 	RemoveMovies();
 	// Making sure object references aren't causing crashes.
 	TargetingBox = None;
@@ -1060,7 +1100,7 @@ singular event Destroyed()
 		GraphicAdapterCheck = none;
 	}
 
-	if (JukeBox != none) {
+	if (JukeBox != none && JukeBox.MusicComp != none) {
 		JukeBox.MusicComp.ResetToDefaults();
 		JukeBox.MusicComp.bAutoDestroy = true;
 		JukeBox.Stop();
@@ -1175,23 +1215,42 @@ event PostRender()
 			PTMovie = none;
 		}
 
-		if(PTMovieCanvas!=none)
-		{
+		if(PTMovieCanvas != None && PTMovieCanvas.bEnabled)
 			PTMovieCanvas.ClosePT();
-		}
 
 		if(CanvasMain != None)
 		{
-			CanvasMain.bShowFullScoreboard = true;
+			if(!bCanvasResultsActive)
+			{
+				if(CanvasPauseMenu != None && CanvasPauseMenu.bEnabled)
+					CloseCanvasPauseMenu();
+				CloseOtherMenus();
+				bCanvasResultsActive = true;
+				CanvasMain.bShowOverview = false;
+				bToggleOverviewMap = false;
+				ActivateCanvasInput();
+			}
 			CanvasMain.Update(RenderDelta, self);
-			CanvasMain.Draw();
+			if(!DrawCanvasPause())
+			{
+				CanvasMain.bShowFullScoreboard = true;
+				CanvasMain.Draw();
+			}
 		}
-			
-		return;	
+		return;
 	}
-	
+	if(bCanvasResultsActive)
+	{
+		bCanvasResultsActive = false;
+		CanvasMain.bShowFullScoreboard = false;
+		CanvasMain.Board = None;
+		if(CanvasPauseMenu == None || !CanvasPauseMenu.bEnabled)
+		{
+			SetInputCursorActiveNoDelay(false);
+			SetDisableMovementInput(false);
+		}
+	}
 
-	// Update and draw hud components.
 	UpdateHudCompoenents(RenderDelta,self);
 
 	
@@ -1213,19 +1272,14 @@ event PostRender()
 	}
 	UpdateScreenCentreActor();
 
-	if(!bShowHUD)
+	if(DrawCanvasPause() || !bShowHUD)
 		return;
 
 	DrawHudCompoenents();
-	if(CanvasPauseMenu != None && CanvasPauseMenu.bEnabled)
-	{
-		CanvasPauseMenu.Update(RenderDelta,self);
-		CanvasPauseMenu.Draw();
+	if(CanvasMain != None && (CanvasMain.bShowOverview || CanvasMain.bShowFullScoreboard))
 		return;
-	}
-	
-	if((CanvasMain==None || !CanvasMain.bShowOverview)
-		&& PlayerOwner.IsSpectating() && PlayerOwner.WorldInfo.GRI.bMatchHasBegun)
+
+	if(PlayerOwner.IsSpectating() && PlayerOwner.WorldInfo.GRI.bMatchHasBegun)
 	{
 		if(!PlayerOwner.IsInState('PlayerWaiting'))
 		{
@@ -2655,7 +2709,7 @@ function DisplayHit(vector HitDir, int Damage, class<DamageType> damageType)
 	local LinearColor LC;
 	
 	if(CanvasMain != None)
-		CanvasMain.ShowHitMarker();
+		CanvasMain.RecordDamage(HitDir, class<Rx_DmgType>(damageType));
 	else if(HudMovie != None)
 		HudMovie.DisplayHit(HitDir, Damage, damageType);
 	
@@ -3085,7 +3139,15 @@ function AddDeployedMessage(PlayerReplicationInfo Deployer, class<Rx_Weapon_Depl
 
 function AddCalledInMessage(PlayerReplicationInfo Caller, class<Rx_Weapon_Airstrike> Airstrike )
 {
-	HudMovie.AddGameEventMessage(GetColouredName(Caller) $" called in <font color='"$ GetTeamColour(Caller.GetTeamNum()) $"'>"$ Airstrike.default.ItemName $"</font>");
+	local string Notice;
+
+	if(Caller == None || Airstrike == None)
+		return;
+	Notice = GetColouredName(Caller) $" called in <font color='"$GetTeamColour(Caller.GetTeamNum())$"'>"$Airstrike.default.ItemName$"</font>";
+	if(CanvasMain != None)
+		CanvasMain.AddMessage(Notice, 10.0, 4);
+	else if(HudMovie != None)
+		HudMovie.AddGameEventMessage(Notice);
 }
 
 function AddDisarmedMessage(PlayerReplicationInfo Disarmer, class<Rx_Weapon_DeployedBeacon> DeployedClass, byte DeployedTeam )
@@ -3302,12 +3364,11 @@ function TogglePauseMenu()
 			CloseCanvasPauseMenu();
 			return;
 		}
-		CanvasPauseMenu.bEnabled = true;
-		PlayerOwner.SetPause(true);
-		SetVisible(true);
-		SetInputCursorActiveNoDelay(true);
-		SetDisableMovementInput(true);
 		CloseOtherMenus();
+		CanvasPauseMenu.OpenMenu();
+		bCanvasPausedGame = WorldInfo.NetMode == NM_Standalone && !bCanvasResultsActive
+			&& WorldInfo.Pauser == None && PlayerOwner.SetPause(true);
+		ActivateCanvasInput();
 		if(PlayerOwner.Pawn != None)
 			PlayerOwner.Pawn.StopFiring();
 		return;
@@ -3458,18 +3519,109 @@ exec function startchat()
 	}
 }
 
-function CloseCanvasPauseMenu()
+function ActivateCanvasInput()
 {
-	if(CanvasPauseMenu == None)
+	local Rx_PlayerInput InputDevice;
+	InputDevice = Rx_PlayerInput(PlayerOwner.PlayerInput);
+	if(InputDevice == None)
 		return;
-	CanvasPauseMenu.bEnabled = false;
-	PlayerOwner.SetPause(false);
-	SetVisible(true);
-	SetDisableMovementInput(false);
-	SetInputCursorActiveNoDelay(false);
+	if(Canvas != None)
+		InputDevice.setRenxHudSize(Canvas.SizeX,Canvas.SizeY);
+	InputDevice.CenterCursor();
+	SetInputCursorActiveNoDelay(true);
+	SetDisableMovementInput(true);
 }
 
-//start team chat (nBab)
+function bool DrawCanvasPause()
+{
+	if(CanvasPauseMenu == None || !CanvasPauseMenu.bEnabled)
+		return false;
+	CanvasPauseMenu.Update(RenderDelta,self);
+	CanvasPauseMenu.Draw();
+	return true;
+}
+
+function CloseCanvasPauseMenu()
+{
+	if(CanvasPauseMenu == None || !CanvasPauseMenu.bEnabled)
+		return;
+	CanvasPauseMenu.CloseMenu();
+	if(bCanvasPausedGame)
+	{
+		PlayerOwner.SetPause(false);
+		bCanvasPausedGame = false;
+	}
+	if(Rx_PlayerInput(PlayerOwner.PlayerInput) != None)
+	{
+		SetDisableMovementInput(bCanvasResultsActive);
+		SetInputCursorActiveNoDelay(bCanvasResultsActive);
+	}
+}
+
+// Keep Tab as a hold binding. The permanent results panel consumes input,
+// while a normal scoreboard only intercepts roster scrolling.
+function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
+{
+	local bool bPress;
+	local name NavKey;
+	local Rx_HUD_CanvasScoreboard Board;
+
+	bPress = EventType == IE_Pressed || EventType == IE_DoubleClick;
+	NavKey = class'Rx_HUD_CanvasView'.static.MenuKey(Key);
+	if(EventType == IE_Repeat)
+		bPress = NavKey == 'Up' || NavKey == 'Down' || NavKey == 'Left' || NavKey == 'Right'
+			|| NavKey == 'Delete' || NavKey == 'BackSpace';
+	if(CanvasFrontEnd != None || (CanvasPauseMenu != None && CanvasPauseMenu.bEnabled))
+	{
+		if(EventType == IE_Released && Key == 'LeftMouseButton' && CanvasFrontEnd != None)
+			CanvasFrontEnd.PointerReleased();
+		if(bPress)
+		{
+			if(NavKey == 'LeftMouseButton')
+				OnClick(MX,MY,NavKey);
+			else if(CanvasFrontEnd != None)
+				CanvasFrontEnd.OnKeyPress(NavKey);
+			else
+				CanvasPauseMenu.HandleKey(NavKey);
+		}
+		return true;
+	}
+	if(CanvasMain == None || (!bCanvasResultsActive && !CanvasMain.bShowFullScoreboard))
+		return false;
+	Board = CanvasMain.Board;
+	if(bCanvasResultsActive)
+	{
+		if(bPress && Board != None)
+		{
+			if(Key == 'LeftMouseButton')
+				Board.Click(MX,MY);
+			else if(!Board.HandleKey(Key == 'XboxTypeS_A' ? Key : NavKey) && NavKey == 'Escape')
+				TogglePauseMenu();
+		}
+		return true;
+	}
+	return bPress && Board != None && Board.HandleKey(NavKey);
+}
+
+function bool HandleCanvasChar(string Ch)
+{
+	if(CanvasFrontEnd != None)
+	{
+		CanvasFrontEnd.HandleChar(Ch);
+		return true;
+	}
+	if(CanvasPauseMenu != None && CanvasPauseMenu.bEnabled)
+	{
+		CanvasPauseMenu.HandleChar(Ch);
+		return true;
+	}
+	if(!bCanvasResultsActive)
+		return false;
+	if(CanvasMain.Board != None && CanvasMain.Board.Chat != None)
+		CanvasMain.Board.Chat.HandleChar(Ch);
+	return true;
+}
+
 exec function startteamchat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
@@ -3496,7 +3648,7 @@ exec function starthostprivatechat()
 {
 	if (WorldInfo.NetMode != NM_Standalone) {
 		if(CanvasMain != None)
-			Rx_Controller(PlayerOwner).StartTyping("PrivateSayHost ");
+			Rx_Controller(PlayerOwner).StartTyping("PMHost ");
 		else
 			HudMovie.starthostprivatechat();
 	}
@@ -3558,10 +3710,10 @@ function CloseOtherMenus()
 		Rx_Controller(PlayerOwner).DisableVoteMenu(true);
 	}
 
-	if(Scoreboard != None)
-		HandleSetShowScores(False, True);
+	if(Scoreboard != None || (CanvasMain != None && CanvasMain.bShowFullScoreboard))
+		HandleSetShowScores(false, true);
 
-	if(OverviewMapMovie != None && OverviewMapMovie.bMovieIsOpen)
+	if(bToggleOverviewMap || (OverviewMapMovie != None && OverviewMapMovie.bMovieIsOpen))
 		CloseOverviewMap();
 
 
@@ -3719,10 +3871,7 @@ function OnKeyPress(name key)
 {
 	if(PTMovieCanvas!=none && PTMovieCanvas.bEnabled)
 		PTMovieCanvas.OnKeyPress(key);
-	if(CanvasFrontEnd != none && IsMainMenu())
-		CanvasFrontEnd.OnKeyPress(key);
-	if(CanvasPauseMenu != none && CanvasPauseMenu.bEnabled)
-		CanvasPauseMenu.OnKeyPress(key);
+
 }
 
 function OnScroll(float Amount)
@@ -3754,6 +3903,9 @@ function SetInputCursorActive(bool active)
 
 function SetInputCursorActiveNoDelay(bool active)
 {
+	ClearTimer(nameof(DelayedCursorDeactivate));
+	if(Rx_PlayerInput(PlayerOwner.PlayerInput) == None)
+		return;
 	if(active)
 	{
 		Rx_PlayerInput(Rx_controller(PlayerOwner).PlayerInput).setCursorEnabled(active);

@@ -205,28 +205,29 @@ function TriggerRadioCommand(int KeyIndex) {
 	Rx_Controller(Player.Actor).RadioCommand(RadioCommandIndexes[KeyIndex]);
 }
 
+function bool InputChar(int ControllerId, string Unicode)
+{
+	local Rx_HUD HUD;
+	if(Player == None || Player.Actor == None)
+		return false;
+	HUD = Rx_HUD(Player.Actor.myHUD);
+	return HUD != None && HUD.HandleCanvasChar(Unicode);
+}
+
 function bool InputKey(int ControllerId, name Key, EInputEvent Event, float AmountDepressed = 1.f, bool bGamepad = FALSE)
 {
 	local Rx_Controller pc;
 	local Rx_HUD RxHUD;
 
 	pc = Rx_Controller(Player.Actor);
+	if(PC == None)
+		return false;
 	RxHUD = Rx_HUD(pc.myHUD);
-
-	// Canvas UI actions must occur once per physical press. Calling this on
-	// release as well made list navigation advance twice and re-opened pause
-	// immediately after its Escape close handler ran.
-	if(Event == IE_Pressed)
+	if(RxHUD != None)
 	{
-		// While the Canvas pause menu owns the cursor, this input function
-		// consumes Escape before the normal TogglePauseMenu binding executes.
-		// Close it here and consume this exact press to prevent a reopen.
-		if(Key == 'Escape' && RxHUD != None && RxHUD.CanvasPauseMenu != None && RxHUD.CanvasPauseMenu.bEnabled)
-		{
-			RxHUD.CloseCanvasPauseMenu();
+		if(RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y))
 			return true;
-		}
-		if(RxHUD != None)
+		if(Event == IE_Pressed)
 			RxHUD.OnKeyPress(Key);
 	}
 
@@ -548,4 +549,5 @@ defaultproperties
 	//BannedCommands(4) = "pktlag"
 	//BannedCommands(5) = "pktloss"
 	__OnReceivedNativeInputKey__Delegate=Default__Rx_PlayerInput.InputKey
+	OnReceivedNativeInputChar=InputChar
 }

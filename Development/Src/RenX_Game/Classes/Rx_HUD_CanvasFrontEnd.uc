@@ -1,316 +1,369 @@
-/**
- * Native front-end shell.  This intentionally lives on the HUD instead of in
- * a movie player: the front-end map has a normal Rx_HUD and therefore gets
- * the same cursor and input path as the canvas purchase terminal.
- */
-class Rx_HUD_CanvasFrontEnd extends Rx_Hud_Component;
+/** Canvas front end. The live menu map supplies its own scene and soundtrack. */
+class Rx_HUD_CanvasFrontEnd extends Rx_HUD_CanvasView dependsOn(PlayerController);
 
 enum EFrontEndPage
 {
-	FEP_Home,
-	FEP_Skirmish,
-	FEP_Multiplayer,
-	FEP_Settings,
-	FEP_Extras,
-	FEP_Exit
+	FEP_Home, FEP_Skirmish, FEP_Multiplayer, FEP_Settings, FEP_Extras, FEP_Exit
 };
 
-var EFrontEndPage CurrentPage;
-var int SelectedItem;
-var string AddressText;
-var string StatusText;
-var float StatusExpireTime;
-var bool bAddressFocused;
-var bool bCursorInitialized;
+var EFrontEndPage Page;
+var int Highlighted, CreditOffset;
+var float StartedAt;
+var Texture2D Logo;
+var Rx_Game Game;
 var Rx_HUD_CanvasSettings SettingsMenu;
-var Rx_HUD_CanvasMultiplayer MultiplayerMenu;
-var Color AccentColor;
-var Color PanelColor;
-var Color TextColor;
-var Color MutedTextColor;
+var Rx_HUD_CanvasMultiplayer Browser;
+var Rx_HUD_CanvasSkirmish Skirmish;
+var name Prompt;
+var string AlertTitle, AlertText;
+var bool bInitialized, bConfirm, bNavigation, bVersionChecked;
 
-function Update(float DeltaTime, Rx_HUD HUD)
+const CreditRows=15;
+
+function Initialize()
 {
-	Super.Update(DeltaTime, HUD);
-	Rx_PlayerInput(Rx_Controller(HUD.PlayerOwner).PlayerInput).setRenxHudSize(Canvas.SizeX, Canvas.SizeY);
-	if(!bCursorInitialized)
-	{
-		Rx_PlayerInput(Rx_Controller(HUD.PlayerOwner).PlayerInput).CenterCursor();
-		bCursorInitialized = true;
-	}
-	if(CurrentPage == FEP_Settings)
-	{
-		if(SettingsMenu == None) SettingsMenu = new class'Rx_HUD_CanvasSettings';
-		SettingsMenu.Update(DeltaTime,HUD);
-	}
-	else if(CurrentPage == FEP_Multiplayer)
-	{
-		if(MultiplayerMenu == None) MultiplayerMenu = new class'Rx_HUD_CanvasMultiplayer';
-		MultiplayerMenu.Update(DeltaTime,HUD);
-	}
-	if(StatusExpireTime > 0 && HUD.WorldInfo.TimeSeconds > StatusExpireTime)
-		StatusText = "";
-}
+	local UIDataStore_Registry Registry;
+	local Rx_SystemSettingsHandler System;
+	local Rx_PlayerInput InputDevice;
 
-function Draw()
-{
-	local float Scale, PanelX, PanelY, PanelW, PanelH;
-
-	if(Canvas == None)
+	Game = Rx_Game(PC.WorldInfo.Game);
+	if(Game==None)
 		return;
-	Scale = FClamp(Canvas.SizeY / 900.0, 0.78, 1.45);
-	PanelW = 660 * Scale;
-	PanelH = 475 * Scale;
-	if(CurrentPage == FEP_Settings)
+	bInitialized = true;
+	StartedAt = PC.WorldInfo.RealTimeSeconds;
+	InputDevice = Rx_PlayerInput(PC.PlayerInput);
+	if(InputDevice != None)
+		InputDevice.CenterCursor();
+	Registry = UIDataStore_Registry(class'UIRoot'.static.StaticResolveDataStore('Registry'));
+	if(Registry!=None)
 	{
-		PanelW = 950 * Scale;
-		PanelH = 640 * Scale;
-	}
-	else if(CurrentPage == FEP_Multiplayer)
-	{
-		PanelW = 1100 * Scale;
-		PanelH = 650 * Scale;
-	}
-	PanelX = (Canvas.SizeX - PanelW) * 0.5;
-	PanelY = (Canvas.SizeY - PanelH) * 0.5;
-
-	Canvas.SetDrawColor(0, 0, 0, 180);
-	Canvas.SetPos(0, 0);
-	Canvas.DrawRect(Canvas.SizeX, Canvas.SizeY);
-	Canvas.SetDrawColor(PanelColor.R, PanelColor.G, PanelColor.B, PanelColor.A);
-	Canvas.SetPos(PanelX, PanelY);
-	Canvas.DrawRect(PanelW, PanelH);
-	Canvas.SetDrawColor(AccentColor.R, AccentColor.G, AccentColor.B, AccentColor.A);
-	Canvas.SetPos(PanelX, PanelY);
-	Canvas.DrawRect(PanelW, 4 * Scale);
-
-	DrawTextAt("RENEGADE X", PanelX + 34 * Scale, PanelY + 27 * Scale, AccentColor, 1.50 * Scale);
-	DrawTextAt(PageTitle(), PanelX + 34 * Scale, PanelY + 78 * Scale, TextColor, 1.05 * Scale);
-	DrawPage(PanelX + 34 * Scale, PanelY + 120 * Scale, PanelW - 68 * Scale, Scale);
-	if(StatusText != "")
-		DrawTextAt(StatusText, PanelX + 42 * Scale, PanelY + PanelH - 52 * Scale, AccentColor, 0.55 * Scale);
-	DrawTextAt("UP/DOWN OR MOUSE TO SELECT  •  ENTER TO CONFIRM  •  ESC TO GO BACK", PanelX + 42 * Scale, PanelY + PanelH - 32 * Scale, MutedTextColor, 0.60 * Scale);
-	DrawCursor();
-}
-
-function DrawCursor()
-{
-	Canvas.SetDrawColor(AccentColor.R, AccentColor.G, AccentColor.B, 255);
-	Canvas.SetPos(MousePosition.X - 2, MousePosition.Y - 8);
-	Canvas.DrawRect(4, 16);
-	Canvas.SetPos(MousePosition.X - 8, MousePosition.Y - 2);
-	Canvas.DrawRect(16, 4);
-}
-
-function DrawPage(float X, float Y, float W, float Scale)
-{
-	local array<string> Items;
-	local array<string> Descriptions;
-	local int i;
-
-	if(CurrentPage == FEP_Settings)
-	{
-		SettingsMenu.RenderSettings(X,Y,W,475*Scale,Scale);
-		return;
-	}
-	if(CurrentPage == FEP_Multiplayer)
-	{
-		MultiplayerMenu.RenderBrowser(X,Y,W,475*Scale,Scale);
-		return;
-	}
-	GetPageItems(Items, Descriptions);
-	for(i = 0; i < Items.Length; ++i)
-		DrawItem(Items[i], Descriptions[i], X, Y + i * 60 * Scale, W, Scale, i == SelectedItem);
-}
-
-function DrawItem(string Label, string Description, float X, float Y, float W, float Scale, bool bSelected)
-{
-	if(bSelected)
-	{
-		Canvas.SetDrawColor(AccentColor.R, AccentColor.G, AccentColor.B, 70);
-		Canvas.SetPos(X, Y);
-		Canvas.DrawRect(W, 51 * Scale);
-		Canvas.SetDrawColor(AccentColor.R, AccentColor.G, AccentColor.B, 255);
-		Canvas.SetPos(X, Y);
-		Canvas.DrawRect(5 * Scale, 51 * Scale);
-	}
-	DrawTextAt(Label, X + 18 * Scale, Y + 5 * Scale, bSelected ? AccentColor : TextColor, 1.10 * Scale);
-	DrawTextAt(Description, X + 18 * Scale, Y + 32 * Scale, MutedTextColor, 0.64 * Scale);
-}
-
-function DrawTextAt(string Text, float X, float Y, Color DrawColor, float Scale)
-{
-	Canvas.SetDrawColor(DrawColor.R, DrawColor.G, DrawColor.B, DrawColor.A);
-	Canvas.SetPos(X, Y);
-	Canvas.DrawText(Text, false, Scale, Scale);
-}
-
-function string PageTitle()
-{
-	switch(CurrentPage)
-	{
-		case FEP_Skirmish: return "SKIRMISH";
-		case FEP_Multiplayer: return "MULTIPLAYER";
-		case FEP_Settings: return "SETTINGS";
-		case FEP_Extras: return "EXTRAS";
-		case FEP_Exit: return "EXIT GAME";
-	}
-	return "MAIN MENU";
-}
-
-function GetPageItems(out array<string> Items, out array<string> Descriptions)
-{
-	switch(CurrentPage)
-	{
-		case FEP_Home:
-			Items.AddItem("SKIRMISH"); Descriptions.AddItem("Fight offline with and against bots");
-			Items.AddItem("MULTIPLAYER"); Descriptions.AddItem("Join a server by address");
-			Items.AddItem("SETTINGS"); Descriptions.AddItem("Display and HUD options");
-			Items.AddItem("EXTRAS"); Descriptions.AddItem("Game information");
-			Items.AddItem("EXIT"); Descriptions.AddItem("Close Renegade X");
-			break;
-		case FEP_Skirmish:
-			Items.AddItem("START CNC-FIELD"); Descriptions.AddItem("Standard match: 4 GDI bots vs 5 Nod bots");
-			Items.AddItem("BACK"); Descriptions.AddItem("Return to main menu");
-			break;
-		case FEP_Extras:
-			Items.AddItem("ABOUT RENEGADE X"); Descriptions.AddItem("Renegade X is a free, standalone Unreal Engine 3 game");
-			Items.AddItem("BACK"); Descriptions.AddItem("Return to main menu");
-			break;
-		case FEP_Exit:
-			Items.AddItem("YES, EXIT GAME"); Descriptions.AddItem("Close the game");
-			Items.AddItem("CANCEL"); Descriptions.AddItem("Return to main menu");
-			break;
-	}
-}
-
-function ActivateSelection()
-{
-	switch(CurrentPage)
-	{
-		case FEP_Home:
-			CurrentPage = EFrontEndPage(SelectedItem + 1);
-			break;
-		case FEP_Skirmish:
-			if(SelectedItem == 0)
-				ConsoleCommand("open CNC-Field?Team=0?Numplay=9?GDIBotCount=4?NODBotCount=5");
-			else GoHome();
-			break;
-		case FEP_Extras:
-			if(SelectedItem == 0) SetStatus("Visit renegadex.gg for news and support.");
-			else GoHome();
-			break;
-		case FEP_Exit:
-			if(SelectedItem == 0) ConsoleCommand("exit"); else GoHome();
-			break;
-	}
-	SelectedItem = 0;
-}
-
-function GoHome()
-{
-	CurrentPage = FEP_Home;
-	SelectedItem = 0;
-	bAddressFocused = false;
-}
-
-function SetStatus(string Message)
-{
-	StatusText = Message;
-	StatusExpireTime = RenxHud.WorldInfo.TimeSeconds + 5.0;
-}
-
-function OnKeyPress(name Key)
-{
-	local string KeyText;
-	local array<string> Items, Descriptions;
-	KeyText = Caps(string(Key));
-	if(CurrentPage == FEP_Settings)
-	{
-		if(KeyText == "ESCAPE" || KeyText == "BACKSPACE") GoHome();
-		else SettingsMenu.OnKeyPress(Key);
-		return;
-	}
-	if(CurrentPage == FEP_Multiplayer)
-	{
-		if(KeyText == "ESCAPE") GoHome();
-		else MultiplayerMenu.OnKeyPress(Key);
-		return;
-	}
-	GetPageItems(Items, Descriptions);
-	if(KeyText == "UP" || KeyText == "W") SelectedItem = (SelectedItem + Items.Length - 1) % Items.Length;
-	else if(KeyText == "DOWN" || KeyText == "S") SelectedItem = (SelectedItem + 1) % Items.Length;
-	else if(KeyText == "ENTER" || KeyText == "SPACEBAR") ActivateSelection();
-	else if(KeyText == "ESCAPE") GoHome();
-}
-
-function AppendAddressKey(name Key, string KeyText)
-{
-	if(Len(KeyText) == 1 && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:", KeyText) >= 0)
-		AddressText $= KeyText;
-	else if(Key == 'Zero') AddressText $= "0";
-	else if(Key == 'One') AddressText $= "1";
-	else if(Key == 'Two') AddressText $= "2";
-	else if(Key == 'Three') AddressText $= "3";
-	else if(Key == 'Four') AddressText $= "4";
-	else if(Key == 'Five') AddressText $= "5";
-	else if(Key == 'Six') AddressText $= "6";
-	else if(Key == 'Seven') AddressText $= "7";
-	else if(Key == 'Eight') AddressText $= "8";
-	else if(Key == 'Nine') AddressText $= "9";
-	else if(Key == 'Period' || Key == 'Decimal') AddressText $= ".";
-	else if(Key == 'Colon') AddressText $= ":";
-	else if(Key == 'Subtract' || Key == 'Hyphen') AddressText $= "-";
-}
-
-function checkForLeftClick(int MouseX, int MouseY)
-{
-	local float Scale, PanelX, PanelY, PanelW, ItemY, AddressY;
-	local array<string> Items, Descriptions;
-	local int i;
-	Scale = FClamp(Canvas.SizeY / 900.0, 0.70, 1.35);
-	PanelW = CurrentPage == FEP_Settings ? 950 * Scale : (CurrentPage == FEP_Multiplayer ? 1100 * Scale : 660 * Scale);
-	PanelX = (Canvas.SizeX - PanelW) * 0.5;
-	PanelY = (Canvas.SizeY - (CurrentPage == FEP_Settings ? 640 : (CurrentPage == FEP_Multiplayer ? 650 : 475)) * Scale) * 0.5;
-	if(CurrentPage == FEP_Settings)
-	{
-		SettingsMenu.HandleLeftClick(MouseX,MouseY,PanelX+34*Scale,PanelY+120*Scale,PanelW-68*Scale,475*Scale,Scale);
-		return;
-	}
-	if(CurrentPage == FEP_Multiplayer)
-	{
-		if(MultiplayerMenu.HandleLeftClick(MouseX,MouseY,PanelX+34*Scale,PanelY+120*Scale,PanelW-68*Scale,475*Scale,Scale)) return;
-		/* Back is intentionally handled here because it leaves this component. */
-		if(MouseY >= PanelY+120*Scale+400*Scale && MouseY <= PanelY+120*Scale+442*Scale
-			&& MouseX >= PanelX+34*Scale+279*Scale && MouseX <= PanelX+34*Scale+389*Scale) GoHome();
-		return;
-	}
-	GetPageItems(Items, Descriptions);
-	AddressY = PanelY + 120 * Scale + 248 * Scale;
-	if(CurrentPage == FEP_Multiplayer && MouseX >= PanelX + 42 * Scale
-		&& MouseX <= PanelX + PanelW - 42 * Scale && MouseY >= AddressY
-		&& MouseY <= AddressY + 42 * Scale)
-	{
-		bAddressFocused = true;
-		return;
-	}
-	for(i = 0; i < Items.Length; ++i)
-	{
-		ItemY = PanelY + 120 * Scale + i * 60 * Scale;
-		if(MouseY >= ItemY && MouseY <= ItemY + 51 * Scale)
+		Registry.GetData("FrontEndError_Message",AlertText);
+		Registry.GetData("FrontEndError_Title",AlertTitle);
+		if(AlertTitle!="" || AlertText!="")
 		{
-			SelectedItem = i;
-			ActivateSelection();
-			return;
+			Prompt = 'Alert';
+			Registry.SetData("FrontEndError_Message","");
+			Registry.SetData("FrontEndError_Title","");
+		}
+	}
+	System = RenxHud.SystemSettingsHandler;
+	if(System!=None)
+	{
+		System.SetAAType(System.CurrentAAType);
+		System.SetGammaSettings(System.GetGammaSettings());
+		System.SetFOV(System.DefaultFOV);
+		System.SetAmbientOcclusion(System.AmbientOcclusion);
+		System.SetEnableSmoothFramerate(System.GetEnableSmoothFramerate());
+		System.SetBloomThreshold(System.BloomThresholdLevel);
+		RestoreVolumes(PC,System);
+	}
+	// The SDK menu map has no configured per-map jukebox.
+	if(RenxHud.JukeBox==None)
+	{
+		RenxHud.JukeBox = new class'Rx_JukeBox';
+		RenxHud.JukeBox.Init();
+		if(RenxHud.JukeBox.MusicComp!=None)
+		{
+			PC.WorldInfo.MusicComp = RenxHud.JukeBox.MusicComp;
+			PC.WorldInfo.MusicComp.OnAudioFinished = RenxHud.MusicPlayerOnAudioFinished;
+			if(PC.WorldInfo.MusicComp.IsPlaying())
+			{
+				RenxHud.JukeBox.CurrentTrack.TheSoundCue = PC.WorldInfo.MusicComp.SoundCue;
+				RenxHud.JukeBox.CurrentTrack.TrackName = "Main Menu";
+			}
 		}
 	}
 }
 
-DefaultProperties
+static function RestoreVolumes(Rx_Controller OwnerPC, Rx_SystemSettingsHandler System)
 {
-	CurrentPage=FEP_Home
-	AccentColor=(R=88,G=214,B=217,A=255)
-	PanelColor=(R=5,G=14,B=20,A=240)
-	TextColor=(R=232,G=240,B=241,A=255)
-	MutedTextColor=(R=150,G=172,B=180,A=255)
+	OwnerPC.SetAudioGroupVolume('UI',System.UIVolume);
+	OwnerPC.SetAudioGroupVolume('Item',System.ItemVolume);
+	OwnerPC.SetAudioGroupVolume('Vehicle',System.VehicleVolume);
+	OwnerPC.SetAudioGroupVolume('Weapon',System.WeaponVolume);
+	OwnerPC.SetAudioGroupVolume('SFX',System.SFXVolume);
+	OwnerPC.SetAudioGroupVolume('Character',System.CharacterVolume);
+	OwnerPC.SetAudioGroupVolume('Music',System.MusicVolume);
+	OwnerPC.SetAudioGroupVolume('Announcer',System.AnnouncerVolume);
+	OwnerPC.SetAudioGroupVolume('MovieVoice',System.MovieVoiceVolume);
+	OwnerPC.SetAudioGroupVolume('WeaponBulletEffects',System.WeaponBulletEffectsVolume);
+	OwnerPC.SetAudioGroupVolume('OptionVoice',System.OptionVoiceVolume);
+	OwnerPC.SetAudioGroupVolume('MovieEffects',System.MovieEffectsVolume);
+	OwnerPC.SetAudioGroupVolume('Ambient',System.AmbientVolume);
+	OwnerPC.SetAudioGroupVolume('UnGrouped',System.UnGroupedVolume);
+	OwnerPC.SetAudioGroupVolume('Voice',System.CharacterVolume);
+}
+
+function Update(float DeltaTime, Rx_HUD HUD)
+{
+	Super.Update(DeltaTime,HUD);
+	if(Canvas==None || PC==None)
+		return;
+	if(!bInitialized)
+		Initialize();
+	if(!bVersionChecked && Game!=None && Game.VQueryHandler!=None &&
+		!Game.VQueryHandler.bIsBusy && Prompt=='None')
+	{
+		bVersionChecked = true;
+		if(Game.VQueryHandler.MasterVersionURL!="" && Game.GameVersionNumber!=0 &&
+			Game.VQueryHandler.QueryedVersionNumber!=0 && Game.GameVersionNumber!=Game.VQueryHandler.QueryedVersionNumber)
+		{
+			Prompt = 'Alert';
+			AlertTitle = "GAME OUT OF DATE";
+			AlertText = "Run the Renegade X launcher to update "$Game.GameVersion$" to "$Game.VQueryHandler.QueryedVersionName$".";
+		}
+	}
+	switch(Page)
+	{
+		case FEP_Skirmish:
+			if(Skirmish==None)
+				Skirmish = new class'Rx_HUD_CanvasSkirmish';
+			Skirmish.Update(DeltaTime,HUD);
+			break;
+		case FEP_Settings:
+			if(SettingsMenu==None)
+				SettingsMenu = new class'Rx_HUD_CanvasSettings';
+			SettingsMenu.Update(DeltaTime,HUD);
+			break;
+		case FEP_Multiplayer:
+			if(Browser==None)
+				Browser = new class'Rx_HUD_CanvasMultiplayer';
+			Browser.Update(DeltaTime,HUD);
+			break;
+	}
+}
+
+function SetProgress(EProgressMessageType MessageType, string Title, string Body)
+{
+	if(MessageType==PMT_Clear || Title=="Success")
+	{
+		if(Prompt=='Download')
+			Prompt = 'None';
+	}
+	else if(MessageType==PMT_DownloadProgress)
+	{
+		Prompt = 'Download';
+		AlertTitle = Title=="" ? "DOWNLOADING" : Title;
+		AlertText = Body;
+	}
+}
+
+function Nav(EFrontEndPage Item, string Title, float X, float W)
+{
+	Button('Nav',Item,Title,X,35,W,42,Page==Item || (bNavigation && Highlighted==Item));
+}
+
+function Draw()
+{
+	local string Subtitle;
+	local float FadeAmount;
+	if(!bInitialized || PC==None || Canvas==None)
+		return;
+	BeginView();
+	FadeAmount = FClamp((PC.WorldInfo.RealTimeSeconds-StartedAt)*4,0,1);
+	Picture(Logo,-16,0,400,114,false,FadeAmount);
+	Nav(FEP_Skirmish,"SKIRMISH",599,157);
+	Nav(FEP_Multiplayer,"MULTIPLAYER",757,198);
+	Nav(FEP_Settings,"SETTINGS",956,155);
+	Nav(FEP_Extras,"EXTRAS",1112,134);
+	Nav(FEP_Exit,"EXIT",1247,98);
+	Label("|  "$Game.GameVersion$"  |",24,702,492,24,Ink);
+	if(PC.PlayerReplicationInfo!=None)
+		Label("|  LOGGED IN: "$Caps(PC.PlayerReplicationInfo.PlayerName)$"  |",782,702,555,24,Ink,2);
+	switch(Page)
+	{
+		case FEP_Skirmish:
+			Subtitle = "FIGHT AGAINST A.I IN OFFLINE PLAY";
+			Skirmish.Render();
+			break;
+		case FEP_Multiplayer:
+			Subtitle = "PLAY ONLINE OR ON A LOCAL NETWORK";
+			Browser.RenderBrowser(LeftEdge+60*Unit,TopEdge+150*Unit,1246*Unit,510*Unit,Unit);
+			break;
+		case FEP_Settings:
+			Subtitle = "CUSTOMIZE YOUR GAME";
+			SettingsMenu.RenderSettings(LeftEdge+60*Unit,TopEdge+134*Unit,1246*Unit,529*Unit,Unit);
+			Button('Back',0,"BACK",1150,664,155,32);
+			break;
+		case FEP_Extras:
+			Subtitle = "MEET THE DEVELOPMENT TEAM";
+			DrawCredits();
+			break;
+		default:
+			Subtitle = "WELCOME TO RENEGADE X";
+	}
+	Label(Subtitle,620,85,725,23,Ink,2);
+	switch(Prompt)
+	{
+		case 'Exit': Dialog("EXIT GAME","Quit Renegade X and return to the desktop?", "EXIT","CANCEL",bConfirm); break;
+		case 'Download': Dialog(AlertTitle,AlertText,"CANCEL"); break;
+		case 'Alert': Dialog(AlertTitle,AlertText,"OK"); break;
+	}
+	DrawCursor();
+}
+
+function DrawCredits()
+{
+	local int I, Count;
+	local string Line;
+	Count = class'Rx_GFxFrontEnd_Extras'.default.CreditContent.Length;
+	CreditOffset = Clamp(CreditOffset,0,Max(0,Count-CreditRows));
+	Panel(267,147,832,519);
+	Label("RENEGADE X    /    TOTEM ARTS",286,166,794,36,Ink,1);
+	for(I=0; I<CreditRows && I+CreditOffset<Count; ++I)
+	{
+		Line = class'Rx_GFxFrontEnd_Extras'.default.CreditContent[I+CreditOffset];
+		Label(Line,303,212+26*I,750,25,InStr(Line,"[")>=0 ? SelectedInk : Bright,1);
+	}
+	ScrollBar(1072,212,390,Count,CreditRows,CreditOffset);
+	Region('Scroll',0,1064,212,23,390);
+	Button('Web',0,"TOTEMARTS.GAMES",293,614,245,36);
+	Button('Back',0,"BACK",942,614,129,36);
+}
+
+function LeavePage()
+{
+	if(Page==FEP_Skirmish && Skirmish!=None)
+	{
+		Skirmish.Dismiss();
+		Skirmish.SaveSelection();
+	}
+	if(Page==FEP_Multiplayer && Browser!=None)
+	{
+		Game.NotifyPingFinished = None;
+		Game.NotifyServerListUpdate = None;
+		Browser = None;
+	}
+	if(Page==FEP_Settings)
+		SettingsMenu = None;
+}
+
+function SelectPage(EFrontEndPage Choice)
+{
+	if(Choice==FEP_Exit)
+	{
+		bConfirm = false;
+		Prompt = 'Exit';
+		return;
+	}
+	if(Choice==Page)
+		Choice = FEP_Home;
+	LeavePage();
+	Page = Choice;
+	if(Page!=FEP_Home)
+		Highlighted = Page;
+	bNavigation = false;
+	Controls.Length = 0;
+}
+
+function Confirm(bool bAccept)
+{
+	if(Prompt=='Exit' && bAccept)
+	{
+		LeavePage();
+		PC.ConsoleCommand("quit");
+	}
+	else if(Prompt=='Download')
+		PC.ConsoleCommand("cancel");
+	Prompt = 'None';
+}
+
+function OnKeyPress(name Key)
+{
+	if(PC==None)
+		return;
+	if(Prompt!='None')
+	{
+		if(Key=='Escape')
+			Confirm(false);
+		else if(Key=='Enter')
+			Confirm(bConfirm);
+		else if(Key=='Left' || Key=='Right' || Key=='Tab')
+			bConfirm = !bConfirm;
+		return;
+	}
+	if(Page==FEP_Skirmish && Skirmish!=None && Skirmish.HandleKey(Key))
+		return;
+	if(Page==FEP_Settings && SettingsMenu!=None && Key!='Escape')
+	{
+		SettingsMenu.OnKeyPress(Key);
+		return;
+	}
+	if(Page==FEP_Multiplayer && Browser!=None && Key!='Escape')
+	{
+		Browser.OnKeyPress(Key);
+		return;
+	}
+	if(Key=='Escape')
+		SelectPage(Page==FEP_Home ? FEP_Exit : FEP_Home);
+	else if(Page==FEP_Extras)
+	{
+		switch(Key)
+		{
+			case 'Up': case 'MouseScrollUp': CreditOffset-=2; break;
+			case 'Down': case 'MouseScrollDown': CreditOffset+=2; break;
+			case 'PageUp': CreditOffset-=CreditRows; break;
+			case 'PageDown': CreditOffset+=CreditRows; break;
+			case 'Home': CreditOffset=0; break;
+			case 'End': CreditOffset=class'Rx_GFxFrontEnd_Extras'.default.CreditContent.Length; break;
+			case 'Enter': SelectPage(FEP_Home); break;
+		}
+	}
+	else if(Key=='Enter' || Key=='SpaceBar')
+		SelectPage(EFrontEndPage(Highlighted));
+	else if(Key=='Left' || Key=='Right' || Key=='Up' || Key=='Down' || Key=='Tab')
+	{
+		bNavigation = true;
+		Highlighted = (Highlighted+((Key=='Left' || Key=='Up') ? 3 : 5))%5+1;
+	}
+}
+
+function HandleChar(string Ch)
+{
+}
+
+function PointerReleased()
+{
+	if(Skirmish!=None)
+		Skirmish.bPointerDown = false;
+}
+
+function checkForLeftClick(int MouseX, int MouseY)
+{
+	local name Action;
+	local int Index;
+	Pick(MouseX,MouseY,Action,Index);
+	bNavigation = false;
+	if(Prompt!='None')
+	{
+		if(Action=='Accept' || Action=='Cancel')
+			Confirm(Action=='Accept');
+		return;
+	}
+	if(Page==FEP_Skirmish && Skirmish!=None && Skirmish.PopupID>=0)
+	{
+		Skirmish.Click(MouseX,MouseY);
+		return;
+	}
+	switch(Action)
+	{
+		case 'Nav': SelectPage(EFrontEndPage(Index)); return;
+		case 'Back': SelectPage(FEP_Home); return;
+		case 'Web': class'Engine'.static.LaunchURL("https://totemarts.games/"); return;
+		case 'Scroll':
+			CreditOffset = int((PointerY-212)/390*(class'Rx_GFxFrontEnd_Extras'.default.CreditContent.Length-CreditRows));
+			return;
+	}
+	if(Page==FEP_Skirmish && Skirmish!=None && !Skirmish.Click(MouseX,MouseY))
+		SelectPage(FEP_Home);
+	if(Page==FEP_Multiplayer && Browser!=None)
+		Browser.HandleLeftClick(MouseX,MouseY,LeftEdge+60*Unit,TopEdge+150*Unit,1246*Unit,510*Unit,Unit);
+	if(Page==FEP_Settings && SettingsMenu!=None)
+		SettingsMenu.HandleLeftClick(MouseX,MouseY,LeftEdge+60*Unit,TopEdge+134*Unit,1246*Unit,529*Unit,Unit);
+}
+
+defaultproperties
+{
+	Highlighted=1
+	Logo=Texture2D'RenXResources.RenXLogo'
 }

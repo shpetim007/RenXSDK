@@ -88,9 +88,17 @@ function DrawTransition(Canvas Canvas)
 event SetProgressMessage(EProgressMessageType MessageType, string Message, optional string Title, optional bool bIgnoreFutureNetworkMessages)
 {
 	local string percentage;
+	local Rx_HUD HUD;
 	Super.SetProgressMessage(MessageType, Message, Title, bIgnoreFutureNetworkMessages);
 
-	if (MessageType == PMT_DownloadProgress)
+	if(Outer.GamePlayers.Length>0 && Outer.GamePlayers[0].Actor!=None)
+		HUD = Rx_HUD(Outer.GamePlayers[0].Actor.myHUD);
+	if(HUD!=None && HUD.CanvasFrontEnd!=None)
+	{
+		HUD.CanvasFrontEnd.SetProgress(MessageType, Title, Message);
+		return;
+	}
+	if (MessageType == PMT_DownloadProgress && FrontEnd!=None)
 	{
 		if (Title == "Success")
 		{

@@ -47,7 +47,8 @@ function bool Disabled()
 // called from submenu to close handler
 function Terminate()
 {
-	Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC.SetVisible(true);
+	if(Rx_HUD(PlayerOwner.myHud) != None && Rx_HUD(PlayerOwner.myHud).HUDMovie != None && Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC != None)
+		Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC.SetVisible(true);
 	VoteChoice = none;
 	PlayerOwner.DisableVoteMenu();
 }

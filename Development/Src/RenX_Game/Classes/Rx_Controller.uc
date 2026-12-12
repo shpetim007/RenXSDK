@@ -379,8 +379,12 @@ replication
 
 event ClearOnlineDelegates()
 {
-	`RxGameObject.ServiceBrowser.ClearDelegates();
-	`RxGameObject.VQueryHandler.ClearDelegates();
+	local Rx_Game Game;
+	Game = Rx_Game(WorldInfo.Game);
+	if(Game!=None && Game.ServiceBrowser!=None)
+		Game.ServiceBrowser.ClearDelegates();
+	if(Game!=None && Game.VQueryHandler!=None && Game.VQueryHandler.Request!=None)
+		Game.VQueryHandler.ClearDelegates();
 	super.ClearOnlineDelegates();
 }
 
@@ -1859,7 +1863,10 @@ reliable client function PMHostLoopback(string SayInput)
 	fMsg = "<font color='"$Rx_HUD(myHUD).HostColor$"'>"@ S @"</font>";
 	Rx_HUD(myHUD).PrivateChatMessageLog $= fMsg $ "\n";
 	if(Rx_HUD(myHUD).CanvasMain != None)
-		Rx_HUD(myHUD).CanvasMain.AddMessage(S,8.0,0);
+	{
+		Rx_HUD(myHUD).CanvasMain.AddMessage(fMsg,8.0,0);
+		Rx_HUD(myHUD).AddCanvasChatHistory(None, SayInput, 'PM_Loopback');
+	}
 	else if(Rx_HUD(myHUD).HudMovie != None)
 		Rx_HUD(myHUD).HudMovie.AddChatMessage(fMsg, S);
 }
@@ -2034,7 +2041,7 @@ optional SoundCue BeepSound)
 			break;
 		}
 
-	if( myHUD != None )
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).CommandText != None)
 	{
 		Rx_HUD(myHUD).CommandText.SetFlashText(TEXT,ColorToUse, Time, Size, bIsCommandMessage, bWarning, BeepSound);
 	}
@@ -6305,9 +6312,12 @@ function FadeInScoreboard()
 	//					besides, we need a fadeout anyways because Epic feels like Camera Actor
 	//					is the only one deserving ability to fade to black -.-
 
+	if(Rx_HUD(myHUD) == None)
+		return;
+
 	Rx_HUD(myHUD).SetShowScores(true);
-
-
+	if(Rx_HUD(myHUD).CanvasMain != None || Rx_HUD(myHUD).Scoreboard == None)
+		return;
 
 	Rx_HUD(myHUD).Scoreboard.Scoreboard.SetVisible(false);
 	Rx_HUD(myHUD).Scoreboard.ServerName.SetVisible(false);
@@ -6321,6 +6331,13 @@ function FadeInScoreboard()
 }
 
 function FadeOutScoreboard() {
+	if(Rx_HUD(myHUD) == None)
+		return;
+	if(Rx_HUD(myHUD).CanvasMain != None)
+	{
+		SetTimer(1.0, false, nameof(PlayResultScreen));
+		return;
+	}
 	//`log("################################ -( RxController:FadeOutScoreboard() )-");
 	if (Rx_HUD(myHUD).Scoreboard == none) {
 		Rx_HUD(myHUD).SetFadeToBlack(0.5,false);
@@ -6349,18 +6366,14 @@ function FadeOutScoreboard() {
 
 function PlayResultScreen()
 {
-	if(WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum())
-	{
-		PlayResultAnnouncement(true);
-		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(true);
-	}
+	local bool bWon;
 
-	else
-	{
-		PlayResultAnnouncement(false);
-		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(false);
-	}
-
+	if(WorldInfo.GRI == None || GetTeamNum() > TEAM_NOD)
+		return;
+	bWon = WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum();
+	PlayResultAnnouncement(bWon);
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).Scoreboard != None)
+		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(bWon);
 }
 
 unreliable server function PlayResultAnnouncement(bool bWin)
@@ -6398,8 +6411,11 @@ function PlayEndGameSound()
 // 	`log("################################ -( Winning Team: " $ WorldInfo.GRI.Winner $" )-");
 // 	`log("################################ -( Winning Team Num: " $ WorldInfo.GRI.Winner.GetTeamNum() $" )-");
 	if (Rx_HUD(myHUD) != none && Rx_HUD(myHUD).JukeBox != none) {
-		Rx_HUD(myHUD).JukeBox.Stop();
+		if(Rx_HUD(myHUD).JukeBox.MusicComp != None)
+			Rx_HUD(myHUD).JukeBox.Stop();
 	}
+	if(GetTeamNum() > TEAM_NOD)
+		return;
 	if (WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum())
 	{
 		PlaySound(TeamVictorySound[GetTeamNum()]);
@@ -8941,7 +8957,8 @@ exec function BumpGrenadeMC(int B)
 	local Rx_HUD rxhud;
 
 	rxhud=Rx_HUD(MyHUD);
-	rxhud.HUDMovie.BumpGrenadeMC(B);
+	if(rxhud != None && rxhud.HUDMovie != None)
+		rxhud.HUDMovie.BumpGrenadeMC(B);
 }
 
 /**Set modifiers**/
@@ -10189,7 +10206,7 @@ exec function GetEmitterInfo()
 
 reliable client function AddMarquee(Texture2D MarqueeTex, float LingerTime, optional SoundCue MarqueeSound)
 {
-	if(Rx_Hud(MyHud) != none)
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).MarqueeManager != None)
 	{
 		Rx_Hud(MyHud).MarqueeManager.CreateMarqueeCard(MarqueeTex, LingerTime, MarqueeSound);
 	}

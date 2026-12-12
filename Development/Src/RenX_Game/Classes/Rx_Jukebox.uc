@@ -88,6 +88,9 @@ function Init()
 	
 	//MusicComp.AdjustVolume(1,0.75f);
 	//`log("MusicComp.CurrentVolume? " $ MusicComp.CurrentVolume);
+	// Dedicated instances and clients launched with -nosound have no component.
+	if(MusicComp == None)
+		return;
 	MusicComp.bAutoDestroy = false;
 	//MusicComp.AdjustVolume(1,0.75f);
 

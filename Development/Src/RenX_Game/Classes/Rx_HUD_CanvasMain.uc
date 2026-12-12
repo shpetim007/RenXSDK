@@ -37,7 +37,10 @@ var string SubtitleText;
 var string VoteText;
 var string LoadingText;
 var float LoadingProgress;
-var float HitMarkerExpireTime;
+var float DamageExpiry[8];
+var float CachedHUDScale;
+var int PlayerPosition;
+var int RankedPlayerCount;
 var float VoteExpireTime;
 var int VoteYes;
 var int VoteNo;
@@ -47,6 +50,7 @@ var bool bShowHelp;
 var bool bShowLoading;
 var bool bShowOverview;
 var bool bShowFullScoreboard;
+var Rx_HUD_CanvasScoreboard Board;
 var bool bHUDTextRenderInfoReady;
 var Rx_HUD_CanvasMap MapRenderer;
 var FontRenderInfo HUDTextRenderInfo;
@@ -139,23 +143,28 @@ function Update(float DeltaTime, Rx_HUD HUD)
 function ResolveLayout()
 {
 	local string CurrentMapName;
+	local float HUDScale;
 
 	if(Canvas == None || RenxHud == None || RenxHud.WorldInfo == None)
 		return;
 
 	CurrentMapName = RenxHud.WorldInfo.GetMapName(true);
+	HUDScale = RenxHud.SystemSettingsHandler != None
+		? FClamp(RenxHud.SystemSettingsHandler.HUDScale, 75, 125) / 100.0 : 1.0;
 	if(CachedLayoutWidth == Canvas.SizeX && CachedLayoutHeight == Canvas.SizeY
-		&& CachedLayoutMapName == CurrentMapName)
+		&& CachedLayoutMapName == CurrentMapName && CachedHUDScale == HUDScale)
 		return;
 
 	CachedLayoutWidth = Canvas.SizeX;
 	CachedLayoutHeight = Canvas.SizeY;
 	CachedLayoutMapName = CurrentMapName;
+	CachedHUDScale = HUDScale;
 	class'Rx_HUD_CanvasConfig'.static.ResolveLayout(
 		CachedLayoutWidth, CachedLayoutHeight, CachedLayoutMapName,
 		LayoutGlobalScale, LayoutHorizontalOffset, LayoutVerticalOffset,
 		LayoutHorizontalSafeZone, LayoutVerticalSafeZone, LayoutMinimapScale,
 		LayoutMessageScale, LayoutScoreboardScale, LayoutOverviewScale);
+	LayoutGlobalScale *= HUDScale;
 
 	`log("Rx_HUD Canvas layout:" @ CachedLayoutWidth$"x"$CachedLayoutHeight
 		@ CachedLayoutMapName @ "scale="$LayoutGlobalScale
@@ -248,9 +257,21 @@ function SetSideMenuVisible(bool bVisible)
 		bShowHelp = false;
 }
 
-function ShowHitMarker()
+// DisplayHit reports an incoming world position. Preserve concurrent hits
+// from different directions without showing an outgoing hit confirmation.
+function RecordDamage(vector SourceLocation, class<Rx_DmgType> DamageClass)
 {
-	HitMarkerExpireTime = RenxHud.WorldInfo.TimeSeconds + 0.18;
+	local vector ViewLocation;
+	local rotator ViewRotation, Bearing;
+	local int Sector;
+
+	if(DamageClass == None || DamageClass.static.IsUnsourcedDamage() || RenxHud.PlayerOwner.Pawn == None)
+		return;
+
+	RenxHud.PlayerOwner.GetPlayerViewPoint(ViewLocation, ViewRotation);
+	Bearing = rotator(SourceLocation - RenxHud.PlayerOwner.Pawn.Location);
+	Sector = ((Bearing.Yaw - ViewRotation.Yaw + 4096) & 65535) / 8192;
+	DamageExpiry[Sector] = RenxHud.WorldInfo.TimeSeconds + 0.8;
 }
 
 function ShowLoading(float Progress, string InText)
@@ -281,128 +302,37 @@ function Draw()
 		DrawFullScoreboard();
 		return;
 	}
-	DrawMatchInfo();
+	if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bTeamInfo)
+	{
+		DrawMatchInfo();
+		DrawBuildingStrip();
+	}
 	if(MapRenderer != None)
-		MapRenderer.DrawMinimap(GetDisplayPawn());
-	DrawHudDataCounters();
+	{
+		MapRenderer.MinimapSize = 0;
+		if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bMinimap)
+			MapRenderer.DrawMinimap(GetDisplayPawn());
+	}
+	if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bGameInfo)
+		DrawHudDataCounters();
+	if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bPersonalInfo)
+		DrawPersonalScore();
 	DrawPawnInfo();
-	DrawBuildingStrip();
 	DrawSpectatorInfo();
 	DrawMessages();
 	DrawVote();
 	DrawTipsAndSubtitles();
 	DrawSideMenu();
 	DrawLoading();
-	DrawHitMarker();
+	DrawDamageDirections();
 }
 
-function DrawFullScoreboard()
+function DrawFullScoreboard(optional bool bInPause)
 {
-	local Rx_GRI GRI;
-	local PlayerReplicationInfo PRI;
-	local Rx_PRI RPRI;
-	local int i, TeamIndex, TeamRow;
-	local float S, PanelX, X, Y, W, H, ColumnW, RowH, RowY;
-	local float BuildingColumnW, BuildingY, BuildingH;
-	local string Line, PlayerName, RoleText;
-	local Color TeamColor, PlayerColor, RowColor, TeamPanelColor;
-
-	GRI = Rx_GRI(RenxHud.WorldInfo.GRI);
-	if(GRI == None)
-		return;
-
-	S = GetScale()*LayoutScoreboardScale;
-	W = FMin(Canvas.SizeX*0.96-2*LayoutHorizontalSafeZone*S, 1120*S);
-	H = FMin(Canvas.SizeY*0.92-2*LayoutVerticalSafeZone*S, 662*S);
-	PanelX = (Canvas.SizeX-W)*0.5+LayoutHorizontalOffset*S;
-	X = PanelX;
-	Y = (Canvas.SizeY-H)*0.5+(LayoutVerticalSafeZone+LayoutVerticalOffset)*S;
-	RowH = 17*S;
-	BuildingColumnW=62*S;
-	ColumnW = (W-40*S-2*BuildingColumnW)*0.5;
-	RefreshScoreboardCache(GRI);
-	// The Tab screen is an exclusive top layer. Cover gameplay components that
-	// rendered earlier in PostRender, then draw only scoreboard-owned content.
-	Canvas.SetDrawColor(0,0,0,255);
-	Canvas.SetPos(0,0);
-	Canvas.DrawRect(Canvas.SizeX,Canvas.SizeY);
-	DrawPanel(X,Y,W,H,PanelColor);
-	DrawAccent(X,Y,W*0.5,3*S,GDIColor);
-	DrawAccent(X+W*0.5,Y,W*0.5,3*S,NodColor);
-	DrawTextAt(GRI.bMatchIsOver ? "MATCH RESULTS" : "RENEGADE X", X+W*0.5, Y+8*S, ColorWhite, 0.78*S, 1);
-	DrawTextAt(Caps(RenxHud.WorldInfo.GetMapName(true)), X+W*0.5, Y+30*S, NeutralColor, 0.45*S, 1);
-
-	if(GRI.bMatchIsOver)
-		DrawEndGameHeader(GRI,X+W*0.5,Y+49*S,S);
-
-	for(TeamIndex=TEAM_GDI; TeamIndex<=TEAM_NOD; ++TeamIndex)
-	{
-		X = PanelX+14*S+BuildingColumnW+TeamIndex*(ColumnW+12*S);
-		RowY = Y+(GRI.bMatchIsOver ? 146 : 58)*S;
-		TeamColor = TeamIndex == TEAM_GDI ? GDIColor : NodColor;
-		TeamPanelColor=PanelColor;
-		if(TeamIndex==TEAM_GDI)
-		{
-			TeamPanelColor.R=16; TeamPanelColor.G=14; TeamPanelColor.B=5;
-		}
-		else
-		{
-			TeamPanelColor.R=17; TeamPanelColor.G=5; TeamPanelColor.B=5;
-		}
-		DrawPanel(X,RowY-5*S,ColumnW,H-(GRI.bMatchIsOver ? 222 : 134)*S,TeamPanelColor);
-		DrawTextAt((TeamIndex == TEAM_GDI ? "GLOBAL DEFENSE INITIATIVE" : "BROTHERHOOD OF NOD")
-			$"   "$GetTeamScore(GRI,TeamIndex),
-			X+ColumnW*0.5,RowY,TeamColor,0.58*S,1);
-		RowY += 20*S;
-		DrawAccent(X,RowY-3*S,ColumnW,2*S,TeamColor);
-		DrawTextAt("PLAYER",X+5*S,RowY,NeutralColor,0.42*S,0);
-		DrawTextAt("CLASS / VEHICLE",X+ColumnW*0.62,RowY,NeutralColor,0.34*S,2);
-		DrawTextAt("SCORE  K  VK  D  PING",X+ColumnW-5*S,RowY,NeutralColor,0.42*S,2);
-		RowY += 16*S;
-		TeamRow = 0;
-		for(i=0; i<CachedSortedPlayers.Length; ++i)
-		{
-			PRI = CachedSortedPlayers[i];
-			RPRI = Rx_PRI(PRI);
-			if(RPRI == None || PRI.bIsSpectator || RPRI.bIsScripted || PRI.GetTeamNum() != TeamIndex)
-				continue;
-			if(TeamRow < 18)
-			{
-				PlayerColor=PRI==RenxHud.PlayerOwner.PlayerReplicationInfo ? NeutralColor
-					: TeamColor;
-				RowColor=TeamColor;
-				if(PRI==RenxHud.PlayerOwner.PlayerReplicationInfo)
-					RowColor.A=52;
-				else if((TeamRow&1)==1)
-				{
-					RowColor.R=255; RowColor.G=255; RowColor.B=255; RowColor.A=10;
-				}
-				else
-					RowColor.A=0;
-				if(RowColor.A>0)
-					DrawAccent(X+2*S,RowY-1*S,ColumnW-4*S,RowH,RowColor);
-				PlayerName=(RPRI.bIsCommander ? "[C] " : "")$PRI.GetHumanReadableName();
-				DrawTextAt(PlayerName,X+5*S,RowY,PlayerColor,0.46*S,0);
-				RoleText=GetScoreboardRole(RPRI);
-				DrawTextAt(RoleText,X+ColumnW*0.62,RowY,ColorWhite,0.33*S,2);
-				Line=RPRI.GetRenScore()$"  "$RPRI.GetRenKills()$"  "$RPRI.GetVehicleKills()
-					$"  "$RPRI.Deaths$"  "$PRI.Ping*4;
-				DrawTextAt(Line,X+ColumnW-5*S,RowY,ColorWhite,0.43*S,2);
-				RowY += RowH;
-			}
-			++TeamRow;
-		}
-		DrawTextAt(TeamRow$" PLAYERS",X+ColumnW*0.5,RowY+3*S,TeamColor,0.43*S,1);
-	}
-	BuildingY=Y+(GRI.bMatchIsOver ? 146 : 58)*S-5*S;
-	BuildingH=H-(GRI.bMatchIsOver ? 222 : 134)*S;
-	DrawScoreboardBuildingColumn(CachedGDIBuildings,PanelX+8*S,BuildingY,
-		BuildingColumnW,BuildingH);
-	DrawScoreboardBuildingColumn(CachedNodBuildings,PanelX+W-8*S-BuildingColumnW,
-		BuildingY,BuildingColumnW,BuildingH);
-	DrawScoreboardBuildings(PanelX+8*S,Y+H-70*S,W-16*S,S);
-	if(GRI.bMatchIsOver)
-		DrawEndGameMapVote(GRI,PanelX+W*0.2,Y+H-166*S,W*0.6,S);
+	if(Board == None)
+		Board = new class'Rx_HUD_CanvasScoreboard';
+	Board.Update(0,RenxHud);
+	Board.Render(bInPause);
 }
 
 function RefreshScoreboardCache(Rx_GRI GRI)
@@ -413,10 +343,13 @@ function RefreshScoreboardCache(Rx_GRI GRI)
 		return;
 	CachedSortedPlayers.Length=0;
 	for(I=0;I<GRI.PRIArray.Length;++I)
-		if(Rx_PRI(GRI.PRIArray[I])!=None && !Rx_PRI(GRI.PRIArray[I]).bIsScripted)
+		if(Rx_PRI(GRI.PRIArray[I]) != None && !Rx_PRI(GRI.PRIArray[I]).bIsScripted
+			&& !GRI.PRIArray[I].bIsSpectator && GRI.PRIArray[I].GetTeamNum() <= TEAM_NOD)
 			CachedSortedPlayers.AddItem(GRI.PRIArray[I]);
 	CachedSortedPlayers.Sort(SortCanvasPRI);
-	NextScoreboardCacheTime=RenxHud.WorldInfo.TimeSeconds+0.25;
+	RankedPlayerCount = CachedSortedPlayers.Length;
+	PlayerPosition = CachedSortedPlayers.Find(RenxHud.PlayerOwner.PlayerReplicationInfo) + 1;
+	NextScoreboardCacheTime = RenxHud.WorldInfo.TimeSeconds + (bShowFullScoreboard ? 0.25 : 0.5);
 }
 
 function int GetTeamScore(Rx_GRI GRI, int TeamIndex)
@@ -738,20 +671,6 @@ function DrawOverviewBuildingTeamRow(array<Rx_Building> Buildings,
 	}
 }
 
-function DrawScoreboardBuildingColumn(array<Rx_Building> Buildings,
-	float X, float Y, float W, float H)
-{
-	local int I;
-	local float S, CellH;
-
-	if(Buildings.Length==0 || H<=8)
-		return;
-	S=GetScale()*LayoutScoreboardScale;
-	CellH=FMin(68*S,(H-3*S)/Buildings.Length);
-	for(I=0;I<Buildings.Length;++I)
-		DrawBuildingStatusCell(Buildings[I],X,Y+I*CellH,W,CellH-3*S,S);
-}
-
 function DrawBuildingStatusCell(Rx_Building B, float X, float Y,
 	float W, float H, float S)
 {
@@ -887,97 +806,6 @@ function Texture2D GetBuildingStatusTexture(Rx_Building B)
 	return None;
 }
 
-function DrawEndGameHeader(Rx_GRI GRI, float CenterX, float Y, float S)
-{
-	local float TimeLeft;
-	local string Winner, Commander[2];
-	local Color C;
-	local PlayerReplicationInfo PRI;
-
-	foreach GRI.PRIArray(PRI)
-		if(Rx_PRI(PRI)!=None && Rx_PRI(PRI).bIsCommander && PRI.GetTeamNum()<=TEAM_NOD)
-			Commander[PRI.GetTeamNum()]=PRI.GetHumanReadableName();
-	Winner=GRI.WinnerTeamNum==TEAM_GDI ? "GDI VICTORY" : "NOD VICTORY";
-	C=GRI.WinnerTeamNum==TEAM_GDI ? GDIColor : NodColor;
-	DrawTextAt(Winner,CenterX,Y,C,0.72*S,1);
-	DrawTextAt(StripMarkup(GRI.WinnerReason),CenterX,Y+21*S,ColorWhite,0.44*S,1);
-	DrawTextAt("COMMANDERS  "$DisplayOrNone(Commander[0])$"  /  "$DisplayOrNone(Commander[1]),
-		CenterX,Y+38*S,ColorWhite,0.4*S,1);
-	DrawTextAt("MVP  "$DisplayOrNone(GRI.MVP[0])$"  /  "$DisplayOrNone(GRI.MVP[1]),
-		CenterX,Y+53*S,NeutralColor,0.42*S,1);
-	DrawTextAt("OFF  "$DisplayOrNone(GRI.BestOP[0])$" / "$DisplayOrNone(GRI.BestOP[1])
-		$"   DEF  "$DisplayOrNone(GRI.BestDP[0])$" / "$DisplayOrNone(GRI.BestDP[1])
-		$"   SUP  "$DisplayOrNone(GRI.BestSP[0])$" / "$DisplayOrNone(GRI.BestSP[1]),
-		CenterX,Y+68*S,ColorWhite,0.37*S,1);
-	TimeLeft=FMax(0,GRI.RenEndTime-RenxHud.WorldInfo.RealTimeSeconds);
-	DrawTextAt("NEXT MAP  "$Caps(GRI.NextMap)$"   "$int(TimeLeft)$"s",
-		CenterX,Y+83*S,ColorWhite,0.4*S,1);
-}
-
-function DrawEndGameMapVote(Rx_GRI GRI, float X, float Y, float W, float S)
-{
-	local int i, Rows;
-	local float RowY;
-	local string VoteLine;
-
-	if(GRI.NextMap!="" || GRI.MapVotesSize<=0)
-		return;
-	DrawPanel(X,Y,W,91*S,PanelColor);
-	DrawTextAt("MAP VOTE",X+W*0.5,Y+6*S,NeutralColor,0.44*S,1);
-	RowY=Y+24*S;
-	for(i=0;i<ArrayCount(GRI.MapVoteList) && Rows<4;++i)
-	{
-		if(GRI.MapVoteList[i]=="")
-			continue;
-		VoteLine=(i+1)$"  "$Caps(GRI.MapVoteList[i])$"   "$GRI.MapVotes[i];
-		DrawTextAt(VoteLine,X+8*S,RowY,ColorWhite,0.4*S,0);
-		RowY+=14*S;
-		++Rows;
-	}
-}
-
-function string DisplayOrNone(string Value)
-{
-	return Value=="" ? "NONE" : StripMarkup(Value);
-}
-
-function DrawScoreboardBuildings(float X, float Y, float W, float S)
-{
-	local Rx_Building B;
-	local Rx_GRI GRI;
-	local Rx_TeamInfo GDITeam, NodTeam;
-	local int Counts[2], Destroyed[2];
-	local int I;
-
-	RefreshBuildingCache();
-	for(I=0;I<CachedGDIBuildings.Length+CachedNodBuildings.Length;++I)
-	{
-		B=I<CachedGDIBuildings.Length ? CachedGDIBuildings[I]
-			: CachedNodBuildings[I-CachedGDIBuildings.Length];
-		if(B==None)
-			continue;
-		++Counts[B.GetTeamNum()];
-		if(B.IsDestroyed())
-			++Destroyed[B.GetTeamNum()];
-	}
-	GRI=Rx_GRI(RenxHud.WorldInfo.GRI);
-	if(GRI!=None)
-	{
-		GDITeam=Rx_TeamInfo(GRI.Teams[TEAM_GDI]);
-		NodTeam=Rx_TeamInfo(GRI.Teams[TEAM_NOD]);
-	}
-	DrawPanel(X,Y,W,54*S,PanelColor);
-	DrawTextAt("GDI BUILDINGS  "$(Counts[0]-Destroyed[0])$"/"$Counts[0],
-		X+10*S,Y+8*S,GDIColor,0.48*S,0);
-	DrawTextAt("NOD BUILDINGS  "$(Counts[1]-Destroyed[1])$"/"$Counts[1],
-		X+W-10*S,Y+8*S,NodColor,0.48*S,2);
-	if(GDITeam!=None && NodTeam!=None)
-		DrawTextAt("HARV  "$(GDITeam.bHasHarv ? (GDITeam.CurrentHarvester!=None ? "ACTIVE" : "DOWN") : "N/A")
-			$"     "$(NodTeam.bHasHarv ? (NodTeam.CurrentHarvester!=None ? "ACTIVE" : "DOWN") : "N/A"),
-			X+W*0.5,Y+22*S,ColorWhite,0.34*S,1);
-	DrawTextAt("TAB  CLOSE SCOREBOARD",X+W*0.5,Y+38*S,NeutralColor,0.34*S,1);
-}
-
 function DrawBuildingStrip()
 {
 	local float S, CommandW, CommandX, Y, CellSize, Gap, X;
@@ -1029,6 +857,8 @@ function DrawNormalBuildingIcons(array<Rx_Building> Buildings, float X, float Y,
 	for(I=0;I<Buildings.Length;++I)
 	{
 		B=Buildings[I];
+		if(!IsBuildingReady(B))
+			continue;
 		C=ColorWhite;
 		// RenX buildings lose armor before health. The bottom-strip warning is
 		// therefore keyed to the first damage stage, not the later health stage.
@@ -1137,16 +967,18 @@ function DrawMatchInfo()
 	TimerText = TwoDigits(Minutes) $ ":" $ TwoDigits(Seconds % 60);
 	if(GRI.bMatchIsOver)
 		GameState="GAME OVER";
+	else if(GRI.TimeStatus != "")
+		GameState=Caps(GRI.TimeStatus);
 	else if(GRI.bMatchHasBegun)
 		GameState="ALL OUT WAR";
 	else
 		GameState="WARMUP";
 
-	if(GRI.Teams[0] != None)
-		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[0]).GetRenScore()),
+	if(Rx_TeamInfo(GRI.Teams[0]) != None)
+		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[0]).GetDisplayRenScore()),
 			X+TeamW*0.5,Y+3*S,GDIColor,0.45*S,1);
-	if(GRI.Teams[1] != None)
-		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[1]).GetRenScore()),
+	if(Rx_TeamInfo(GRI.Teams[1]) != None)
+		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[1]).GetDisplayRenScore()),
 			X+W-TeamW*0.5,Y+3*S,NodColor,0.45*S,1);
 	RefreshTeamPlayerCounts();
 	DrawTextAt(string(CachedTeamPlayerCounts[TEAM_GDI]),
@@ -1174,33 +1006,54 @@ function RefreshTeamPlayerCounts()
 	NextTeamCountRefreshTime=RenxHud.WorldInfo.TimeSeconds+0.5;
 }
 
+function DrawPersonalScore()
+{
+	local Rx_PRI PRI;
+	local float S, X, Y;
+
+	PRI = Rx_PRI(RenxHud.PlayerOwner.PlayerReplicationInfo);
+	if(PRI == None || PRI.bIsSpectator || RenxHud.WorldInfo.GRI == None)
+		return;
+
+	RefreshScoreboardCache(Rx_GRI(RenxHud.WorldInfo.GRI));
+	if(PlayerPosition == 0)
+		return;
+
+	S = GetScale();
+	X = Canvas.SizeX - (15 + LayoutHorizontalSafeZone - LayoutHorizontalOffset) * S;
+	Y = (12 + LayoutVerticalSafeZone + LayoutVerticalOffset) * S;
+	DrawTextAt("GLOBAL RANK", X-62*S, Y, ColorWhite, 0.41*S, 2);
+	DrawTextAt(string(PRI.GetRenScore()), X, Y-3*S, ColorWhite, 0.58*S, 2);
+	DrawTextAt("[ "$PlayerPosition$" / "$RankedPlayerCount$" ]", X-62*S, Y+15*S, ColorWhite, 0.39*S, 2);
+	DrawTextAt("K "$PRI.GetRenKills(), X-31*S, Y+15*S, HealthColor, 0.39*S, 2);
+	DrawTextAt("D "$PRI.Deaths, X, Y+15*S, NodColor, 0.39*S, 2);
+}
+
 function DrawHudDataCounters()
 {
 	local Rx_PRI PRI;
 	local Rx_TeamInfo TI;
 	local float S, X, Y, RowH, IconW, IconH, ArtworkW, ArtworkH, TextX;
 
-	if(MapRenderer==None || MapRenderer.MinimapSize<=0)
+	PRI = GetDisplayPRI();
+	if(PRI == None || Rx_TeamInfo(PRI.Team) == None || GetDisplayPawn() == None)
 		return;
-	PRI=GetDisplayPRI();
-	if(PRI==None || PRI.Team==None)
-		return;
-	TI=Rx_TeamInfo(PRI.Team);
-	if(TI==None)
-		return;
-	S=GetScale();
-	X=MapRenderer.MinimapX;
-	RowH=23*S;
-	Y=MapRenderer.MinimapY-RowH*4-4*S;
-	IconW=75*S;
-	IconH=52.5*S;
-	ArtworkW=IconW*0.3;
-	ArtworkH=IconH*0.3;
-	TextX=X+82*S;
-	// Weapon and radar artwork is not square. Preserve its authored aspect
-	// ratio inside a substantially larger counter-row icon box.
-	// Keep the four text baselines unchanged. The enlarged resource artwork
-	// occupies its own left column: mine above the split, vehicle below it.
+
+	TI = Rx_TeamInfo(PRI.Team);
+	S = GetScale();
+	X = (14 + LayoutHorizontalSafeZone + LayoutHorizontalOffset)*S;
+	RowH = 21*S;
+	Y = Canvas.SizeY - (294 + LayoutVerticalSafeZone - LayoutVerticalOffset)*S;
+	if(MapRenderer != None && MapRenderer.MinimapSize > 0)
+	{
+		X = MapRenderer.MinimapX;
+		Y = MapRenderer.MinimapY - RowH*4 - 19*S;
+	}
+	IconW = 16*S;
+	IconH = RowH;
+	ArtworkW = 14*S;
+	ArtworkH = 14*S;
+	TextX = X + 22*S;
 	DrawTextureRegionAspect(ResourceMineIcon,X+1*S+(IconW-ArtworkW)*0.5,
 		Y+RowH-IconH+(IconH-ArtworkH)*0.5,ArtworkW,ArtworkH,
 		0.3671875,0.2578125,0.26953125,0.484375,ColorWhite);
@@ -1216,12 +1069,12 @@ function DrawHudDataCounters()
 			ArtworkW,ArtworkH,0.2265625,0.1953125,0.55078125,0.609375,ColorWhite);
 	DrawTextAt(TI.GetVehicleCount()$" / "$TI.VehicleLimit,
 		TextX,Y+RowH+3*S,ColorWhite,0.48*S,0);
-	DrawTextAt("$",TextX,Y+RowH*2+3*S,ColorWhite,0.60*S,0);
+	DrawTextAt("$",X+IconW*0.5,Y+RowH*2+1*S,ColorWhite,0.60*S,1);
 	DrawTextAt(string(int(PRI.GetCredits())),
-		TextX+18*S,Y+RowH*2+3*S,ColorWhite,0.48*S,0);
-	DrawTextAt("CP",TextX,Y+RowH*3+3*S,ColorWhite,0.46*S,0);
+		TextX,Y+RowH*2+3*S,ColorWhite,0.48*S,0);
+	DrawTextAt("CP",X+IconW*0.5,Y+RowH*3+3*S,ColorWhite,0.46*S,1);
 	DrawTextAt(int(TI.GetCommandPoints())$" / "$int(TI.GetMaxCommandPoints()),
-		TextX+22*S,Y+RowH*3+3*S,ColorWhite,0.48*S,0);
+		TextX,Y+RowH*3+3*S,ColorWhite,0.48*S,0);
 }
 
 function DrawPawnInfo()
@@ -1573,7 +1426,10 @@ function DrawMessages()
 	local Color C;
 
 	S=GetScale();
-	MS=S*LayoutMessageScale;
+	// Fit all four feeds above the resource rows, even at large UI scales.
+	MS=FMin(S*LayoutMessageScale,Canvas.SizeY/600.0);
+	if(MapRenderer!=None && MapRenderer.MinimapSize>0)
+		MS=FMin(MS,FMax(0.34,(MapRenderer.MinimapY-(116+LayoutVerticalSafeZone+LayoutVerticalOffset)*S)/312.0));
 	HostRows=0;
 	EVARows=0;
 	ChatRows=0;
@@ -1647,7 +1503,7 @@ function int DrawRichTextMessage(int MessageIndex, float X, float Y, float MaxWi
 		// submission and only fall back to word wrapping for genuinely long
 		// spans.
 		Canvas.TextSize(Remaining,XL,YL,Scale,Scale);
-		if(XL<=MaxWidth)
+		if(CursorX+XL<=X+MaxWidth)
 		{
 			if(CursorX+XL>X+MaxWidth && CursorX>X)
 			{
@@ -1675,6 +1531,19 @@ function int DrawRichTextMessage(int MessageIndex, float X, float Y, float MaxWi
 				Remaining=Mid(Remaining,SpaceAt+1);
 			}
 			Canvas.TextSize(Token,XL,YL,Scale,Scale);
+			if(XL>MaxWidth && Len(Token)>1)
+			{
+				// A server announcement or name may contain no spaces.
+				SpaceAt=Max(1,int(Len(Token)*MaxWidth/FMax(XL,1)));
+				Canvas.TextSize(Left(Token,SpaceAt),XL,YL,Scale,Scale);
+				while(XL>MaxWidth && SpaceAt>1)
+				{
+					--SpaceAt;
+					Canvas.TextSize(Left(Token,SpaceAt),XL,YL,Scale,Scale);
+				}
+				Remaining=Mid(Token,SpaceAt)$Remaining;
+				Token=Left(Token,SpaceAt);
+			}
 			if(CursorX+XL>X+MaxWidth && CursorX>X)
 			{
 				CursorX=X;
@@ -1873,36 +1742,39 @@ function DrawLoading()
 	DrawTextAt(LoadingText, X+W*0.5, Y+5*S, ColorWhite, 0.5*S, 1);
 }
 
-function DrawHitMarker()
+function DrawDamageDirections()
 {
-	local float S, X, Y, L;
+	local int I;
+	local float Angle, Radius, HalfW, Remaining;
+	local Vector2D Center, Outward, Tangent;
+	local array<CanvasUVTri> Marker;
+	local Color Tint;
 
-	if(HitMarkerExpireTime <= RenxHud.WorldInfo.TimeSeconds)
-		return;
-
-	S = GetScale();
-	X = Canvas.SizeX*0.5;
-	Y = Canvas.SizeY*0.5;
-	L = 7*S;
-	Canvas.SetDrawColor(255,255,255,220);
-	DrawLineRect(X-L-3*S, Y-L-3*S, X-3*S, Y-3*S, 2*S);
-	DrawLineRect(X+3*S, Y-3*S, X+L+3*S, Y-L-3*S, 2*S);
-	DrawLineRect(X-L-3*S, Y+L+3*S, X-3*S, Y+3*S, 2*S);
-	DrawLineRect(X+3*S, Y+3*S, X+L+3*S, Y+L+3*S, 2*S);
-}
-
-function DrawLineRect(float X1, float Y1, float X2, float Y2, float Thickness)
-{
-	local int Steps, i;
-	local float DX, DY;
-
-	Steps = Max(1, int(FMax(Abs(X2-X1), Abs(Y2-Y1)) / FMax(1,Thickness)));
-	DX = (X2-X1)/Steps;
-	DY = (Y2-Y1)/Steps;
-	for(i=0; i<=Steps; ++i)
+	for(I = 0; I < ArrayCount(DamageExpiry); ++I)
 	{
-		Canvas.SetPos(X1+DX*i, Y1+DY*i);
-		Canvas.DrawRect(Thickness, Thickness);
+		Remaining = DamageExpiry[I] - RenxHud.WorldInfo.TimeSeconds;
+		if(Remaining <= 0)
+			continue;
+
+		Angle = I * Pi / 4;
+		Radius = 70 * GetScale();
+		HalfW = Radius * 0.26;
+		Center = Vect2D(0.5, 0.5);
+		Center.X *= Canvas.SizeX;
+		Center.Y *= Canvas.SizeY;
+		Outward.X = Sin(Angle);
+		Outward.Y = -Cos(Angle);
+		Tangent.X = -Outward.Y;
+		Tangent.Y = Outward.X;
+
+		Marker.Length = 1;
+		Marker[0].V0_Pos = Center + Outward * (Radius + HalfW * 0.54);
+		Marker[0].V1_Pos = Center + Outward * Radius + Tangent * HalfW;
+		Marker[0].V2_Pos = Center + Outward * Radius - Tangent * HalfW;
+		Tint = NodColor;
+		Tint.A = byte(245 * FMin(1.0, Remaining * 2.0));
+		Canvas.SetDrawColor(Tint.R, Tint.G, Tint.B, Tint.A);
+		Canvas.DrawTris(WhiteTexture, Marker, Tint);
 	}
 }
 
