@@ -257,6 +257,8 @@ function SetMenuOptions(array<MenuOption> InOptions)
 {
 	MenuOptions = InOptions;
 	bShowSideMenu = true;
+	// The commander handler sends fresh contextual help after the options.
+	bShowHelp = false;
 }
 
 function SetHelpLines(array<string> InLines)
@@ -1955,64 +1957,109 @@ function DrawTipsAndSubtitles()
 			NeutralColor, 0.58*S, 1, Canvas.SizeX*0.72);
 }
 
+function DrawCommandHelp(float S, float Y)
+{
+	local int I;
+	local float X, W, H, RowH;
+	local string Caption;
+	local Color Ink, Fill;
+
+	if(!bShowHelp || HelpLines.Length==0)
+		return;
+	W = FMin(Canvas.SizeX*0.435,402*S);
+	X = Canvas.SizeX-W-(14+LayoutHorizontalSafeZone-LayoutHorizontalOffset)*S;
+	Y = FMax(Y,60*S);
+	RowH = FMin(22*S,FMax(12*S,(Canvas.SizeY*0.70-Y-37*S)/HelpLines.Length));
+	H = RowH*HelpLines.Length+37*S;
+	Fill = PanelColor;
+	Fill.A = 231;
+	DrawPanel(X,Y,W,H,Fill);
+	DrawAccent(X,Y,W,2*S,NeutralColor);
+	DrawTextAt("HELP",X+10*S,Y+5*S,NeutralColor,0.60*S,0,W-20*S);
+	for(I=0; I<HelpLines.Length; ++I)
+	{
+		Caption = StripMarkup(HelpLines[I]);
+		Ink = ColorWhite;
+		if(Left(Caption,1)=="+")
+		{
+			Caption = Mid(Caption,1);
+			Ink = NeutralColor;
+		}
+		DrawTextAt(Caption,X+10*S,Y+31*S+I*RowH,Ink,RowH/39,0,W-20*S);
+	}
+}
+
 function DrawSideMenu()
 {
 	local int I, Count, Row;
 	local float S, X, Y, W, H, RowH, KeyW, Limit;
 	local string Title, Key, Caption;
-	local Color C;
+	local Color C, Ink, KeyColor;
+	local bool bSelected, bDisabled;
 
-	if(!bShowSideMenu && !bShowHelp)
+	if((!bShowSideMenu && !bShowHelp) || RenxHud.PlayerOwner.IsInState('Dead'))
 		return;
-	if(RenxHud.PlayerOwner.IsInState('Dead'))
-		return;
+
 	S = GetScale();
-	Title = bShowHelp ? "HELP" : "COMMANDS";
-	Count = bShowHelp ? HelpLines.Length : MenuOptions.Length;
-	if(!bShowHelp)
-	{
-		for(I=0; I<MenuOptions.Length; ++I)
-			if(MenuOptions[I].Key=="" && MenuOptions[I].Position==0)
-			{
-				Title = Caps(StripMarkup(MenuOptions[I].Message));
-				--Count;
-				break;
-			}
-	}
-	X = (14+LayoutHorizontalSafeZone+LayoutHorizontalOffset)*S;
 	Y = (39+LayoutVerticalSafeZone+LayoutVerticalOffset)*S;
 	if(VoteText!="")
 		Y += 88*S;
+	DrawCommandHelp(S,Y);
+	if(!bShowSideMenu)
+		return;
+
+	Title = "COMMANDS";
+	for(I=0; I<MenuOptions.Length; ++I)
+	{
+		if(MenuOptions[I].Key=="" && MenuOptions[I].Position==0)
+			Title = Caps(StripMarkup(MenuOptions[I].Message));
+		else if(MenuOptions[I].Message!="")
+			++Count;
+	}
+	if(Count==0)
+		return;
+	X = (14+LayoutHorizontalSafeZone+LayoutHorizontalOffset)*S;
 	W = FMin(Canvas.SizeX*0.435,380*S);
 	Limit = Canvas.SizeY*0.61;
 	if(MapRenderer!=None && MapRenderer.MinimapSize>0)
 		Limit = MapRenderer.MinimapY-110*S;
-	RowH = FMin(23*S,FMax(13*S,(Limit-Y-37*S)/Max(1,Count)));
+	RowH = FMin(23*S,FMax(13*S,(Limit-Y-37*S)/Count));
 	H = Count*RowH+37*S;
 	Y = FMax(Y,FMin(Canvas.SizeY*0.145,Limit-H));
-	KeyW = bShowHelp ? 0.0 : 39*S;
+	KeyW = 39*S;
 	C = PanelColor;
 	C.A = 231;
 	DrawPanel(X,Y,W,H,C);
 	DrawAccent(X,Y,W,2*S,NeutralColor);
 	DrawTextAt(Title,X+10*S,Y+5*S,NeutralColor,0.60*S,0,W-20*S);
+
 	Row = 0;
-	for(I=0; I<(bShowHelp ? HelpLines.Length : MenuOptions.Length); ++I)
+	for(I=0; I<MenuOptions.Length; ++I)
 	{
-		if(bShowHelp)
-			Caption = StripMarkup(HelpLines[I]);
-		else
-		{
-			Key = MenuOptions[I].Key;
-			if(Key=="" && MenuOptions[I].Position==0)
-				continue;
-			Caption = StripMarkup(MenuOptions[I].Message);
-		}
-		if((Row&1)==0)
+		Key = MenuOptions[I].Key;
+		if((Key=="" && MenuOptions[I].Position==0) || MenuOptions[I].Message=="")
+			continue;
+
+		// Vote choices carry prefixes. Commander choices carry the same
+		// states in the color transform used by the Scaleform movie.
+		bSelected = Left(Key,3)=="-S-" || MenuOptions[I].myCT.multiply.G>1.0;
+		bDisabled = Left(Key,3)=="-X-" ||
+			(MenuOptions[I].myCT.multiply.G>0 && MenuOptions[I].myCT.multiply.G<0.6);
+		if(Left(Key,3)=="-X-" || Left(Key,3)=="-S-")
+			Key = Mid(Key,3);
+		if(Key=="10")
+			Key = "0";
+		Caption = StripMarkup(MenuOptions[I].Message);
+		if(bSelected && Right(Caption,2)=="<<")
+			Caption = Left(Caption,Len(Caption)-2);
+		if(bSelected)
+			DrawAccent(X+2*S,Y+31*S+Row*RowH,W-4*S,RowH,MakeColor(50,180,146,90));
+		else if((Row&1)==0)
 			DrawAccent(X+2*S,Y+31*S+Row*RowH,W-4*S,RowH,MakeColor(70,132,151,32));
-		if(!bShowHelp)
-			DrawTextAt(Key,X+KeyW*0.5,Y+31*S+Row*RowH,NeutralColor,RowH/37,1,KeyW-4*S);
-		DrawTextAt(Caption,X+KeyW+6*S,Y+31*S+Row*RowH,ColorWhite,RowH/39,0,W-KeyW-14*S);
+		Ink = bDisabled ? MakeColor(136,147,155,255) : (bSelected ? NeutralColor : ColorWhite);
+		KeyColor = bDisabled ? Ink : NeutralColor;
+		DrawTextAt(Key,X+KeyW*0.5,Y+31*S+Row*RowH,KeyColor,RowH/37,1,KeyW-4*S);
+		DrawTextAt(Caption,X+KeyW+6*S,Y+31*S+Row*RowH,Ink,RowH/39,0,W-KeyW-14*S);
 		++Row;
 	}
 }

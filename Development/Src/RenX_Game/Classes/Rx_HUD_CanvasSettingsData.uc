@@ -25,6 +25,36 @@ var bool bInitialized, bTesting;
 var float Deadline;
 var string StatusText;
 
+// CurrentAAType stores a position in Menu.ini ListAA. The post-process enum differs.
+// Keep the saved position intact when a new map supplies a fresh effect chain.
+static function int SavedAAIndex(Rx_SystemSettingsHandler Settings)
+{
+	// The original AMD menu exposes MLAA at position 5 in its filtered list.
+	if(Settings.CurrentAAType==5 && Settings.bAllowPostprocessMLAA)
+		return 9;
+	return Settings.CurrentAAType;
+}
+
+static function RestorePostProcessAA(Rx_SystemSettingsHandler Settings)
+{
+	local PostProcessChain Chain;
+	local PostProcessEffect Effect;
+	local int Index;
+
+	if(Settings==None)
+		return;
+	Index = SavedAAIndex(Settings);
+	// No AA and MSAA use Off. FXAA 1-5 and MLAA occupy engine slots 2-7.
+	Index = (Index>=4 && Index<=9) ? Index-2 : 0;
+	Chain = class'Engine'.static.GetWorldPostProcessChain();
+	if(Chain==None)
+		Chain = class'Engine'.static.GetDefaultPostProcessChain();
+	if(Chain!=None)
+		foreach Chain.Effects(Effect)
+			if(UberPostProcessEffect(Effect)!=None)
+				UberPostProcessEffect(Effect).PostProcessAAType = EPostProcessAAType(Index);
+}
+
 function int ReadRadio(array<int> Values, int Index)
 {
 	if(Values.Length<=Index)
@@ -78,7 +108,7 @@ function Initialize()
 	SampleIndices.Length = 0;
 	for(I=0; I<AllSamples.Length; ++I)
 	{
-		if(I<5 || I==S.CurrentAAType || (RenxHud.GraphicAdapterCheck!=None &&
+		if(I<5 || I==SavedAAIndex(S) || (RenxHud.GraphicAdapterCheck!=None &&
 			((RenxHud.GraphicAdapterCheck.EVendor==V_Nvidia && I<AllSamples.Length-1) ||
 			(RenxHud.GraphicAdapterCheck.EVendor==V_AMD && I==AllSamples.Length-1))))
 		{
@@ -90,7 +120,7 @@ function Initialize()
 	Draft[CS_Resolution] = Resolutions.Find(Current);
 	Draft[CS_Mode] = S.IsFullScreen() ? 0 : (S.IsBorderlessWindowed() ? 2 : 1);
 	Draft[CS_Preset] = Clamp(S.GraphicsPresetLevel,0,6);
-	Draft[CS_AA] = Max(0,SampleIndices.Find(S.CurrentAAType));
+	Draft[CS_AA] = Max(0,SampleIndices.Find(SavedAAIndex(S)));
 	Draft[CS_Filter] = S.TextureFilteringLevel;
 	Draft[CS_Gamma] = Round(S.GetGammaSettings()*20);
 	Draft[CS_Vsync] = int(S.UseVsync);
@@ -397,6 +427,7 @@ function ApplyVideo()
 	{
 		S.SetAntiAliasing(Samples[Draft[CS_AA]]);
 		S.CurrentAAType = SampleIndices[Draft[CS_AA]];
+		RestorePostProcessAA(S);
 	}
 	if(bApplyPreset || Changed(CS_Filter))
 	{

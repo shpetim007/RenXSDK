@@ -955,6 +955,7 @@ function CreateHudCompoenents()
 	RxCursor = new RxCursorClass;
 	if(bUsingCanvasHUD)
 	{
+		class'Rx_HUD_CanvasSettingsData'.static.RestorePostProcessAA(SystemSettingsHandler);
 		CanvasMain = new CanvasMainClass;
 		// DisplayRadioCommands runs before the normal component update on the first
 		// rendered frame, so initialize the component's HUD reference immediately.
@@ -2305,6 +2306,8 @@ function CreateVoteMenuArray(array<string> VoteOptions)
 	Option.myCT = defaultCT;
 	For(i = 10*(CurrentPageNum-1); i < VoteOptions.Length && i < 10*CurrentPageNum; i++) {
 		Split = SplitString(VoteOptions[i], "|");
+		if(CanvasMain!=None && (Split.Length<2 || Split[1]==""))
+			continue;
 		Option.Position = i%10 + 1;
 		Option.Key = Split[0];
 		Option.Message = Split[1];
@@ -2409,7 +2412,7 @@ function CreateCommanderMenuArray(array<string> ComOptions, int ComPoints, int M
 		MenuOptions.AddItem(Option);
 	}
 
-	if(ComOptions[0] == "1|Meet Here" || ComOptions[1] == "2|DEFEND") // Disable help menu if we're on the waypoints page.
+	if((ComOptions.Length>0 && ComOptions[0] == "1|Meet Here") || (ComOptions.Length>1 && ComOptions[1] == "2|DEFEND")) // Disable help menu if we're on the waypoints page.
 	{
 		if(CanvasMain != None)
 			CanvasMain.bShowHelp = false;

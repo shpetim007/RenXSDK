@@ -32,7 +32,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	{
 		if(Balance < PendingBalance)
 		{
-			Feedback = "Balance updated. You have "$Balance$" credits.";
+			Feedback = "Your credit balance has been updated.";
 			PendingBalance = 0;
 		}
 		else if(PC.WorldInfo.RealTimeSeconds-SentTime > 4)

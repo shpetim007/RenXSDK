@@ -49,7 +49,7 @@ function Initialize()
 	System = RenxHud.SystemSettingsHandler;
 	if(System!=None)
 	{
-		System.SetAAType(System.CurrentAAType);
+		class'Rx_HUD_CanvasSettingsData'.static.RestorePostProcessAA(System);
 		System.SetGammaSettings(System.GetGammaSettings());
 		System.SetFOV(System.DefaultFOV);
 		System.SetAmbientOcclusion(System.AmbientOcclusion);
