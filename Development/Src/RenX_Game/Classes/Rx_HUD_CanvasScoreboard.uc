@@ -170,7 +170,8 @@ function DrawTeam(int TeamIndex, float X, float Y, float W, float H)
 		NameText = (PRI.bIsCommander ? "[C] " : (PRI.bIsAFK ? "[AFK] " : "")) $ PRI.GetHumanReadableName();
 		Label(NameText,X+51,RowY,W*(bResults ? 0.51 : 0.35)-55,TextH,RowC);
 		if(!bResults)
-			Label(Main.GetScoreboardRole(PRI),X+W*0.353,RowY+1,W*0.165,TextH*0.89,Dim);
+			Label((TeamIndex==PC.GetTeamNum() || PC.PlayerReplicationInfo.bOnlySpectator) ?
+				Main.GetScoreboardRole(PRI) : "-",X+W*0.353,RowY+1,W*0.165,TextH*0.89,Dim);
 		Columns(X,RowY,W,TextH,string(PRI.GetRenScore()),string(PRI.GetRenKills()),string(PRI.Deaths),
 			string(PRI.GetVehicleKills()),PRI.bBot ? "-" : string(PRI.Ping*4),RowC);
 		++Row;

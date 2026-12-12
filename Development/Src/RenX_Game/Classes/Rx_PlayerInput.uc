@@ -38,6 +38,9 @@ var array<string> BannedCommands;
 var IntPoint MousePosition;
 var float HudX, HudY;
 var bool bCursorEnabled;
+// The release can arrive after a menu closed on press. Do not run the
+// gameplay binding for the other half of that click or Escape key.
+var transient array<name> CanvasConsumedKeys;
 var bool bKeyboardDisabled;
 var bool bPlayerTyping;
 var bool bMovementDisabled;
@@ -218,6 +221,7 @@ function bool InputKey(int ControllerId, name Key, EInputEvent Event, float Amou
 {
 	local Rx_Controller pc;
 	local Rx_HUD RxHUD;
+	local int Held;
 
 	pc = Rx_Controller(Player.Actor);
 	if(PC == None)
@@ -225,8 +229,21 @@ function bool InputKey(int ControllerId, name Key, EInputEvent Event, float Amou
 	RxHUD = Rx_HUD(pc.myHUD);
 	if(RxHUD != None)
 	{
-		if(RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y))
+		Held = CanvasConsumedKeys.Find(Key);
+		if(Event==IE_Released && Held>=0)
+		{
+			CanvasConsumedKeys.Remove(Held,1);
+			RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y);
 			return true;
+		}
+		if(Event==IE_Repeat && Held>=0 && !bCursorEnabled)
+			return true;
+		if(RxHUD.HandleCanvasKey(Key,Event,MousePosition.X,MousePosition.Y))
+		{
+			if((Event==IE_Pressed || Event==IE_DoubleClick) && Held<0)
+				CanvasConsumedKeys.AddItem(Key);
+			return true;
+		}
 		if(Event == IE_Pressed)
 			RxHUD.OnKeyPress(Key);
 	}
@@ -515,8 +532,16 @@ function CenterCursor()
 
 function setRenxHudSize(int X, int Y)
 {
-    HudX=X;
-	HudY=Y;
+	if(HudX==X && HudY==Y)
+		return;
+	// Keep the pointer over the same part of a menu after a viewport change.
+	if(bCursorEnabled && HudX>0 && HudY>0)
+	{
+		MousePosition.X = Clamp(Round(MousePosition.X*float(X)/HudX),0,Max(0,X-1));
+		MousePosition.Y = Clamp(Round(MousePosition.Y*float(Y)/HudY),0,Max(0,Y-1));
+	}
+	HudX = X;
+	HudY = Y;
 }
 
 function setCursorEnabled(bool enabled)

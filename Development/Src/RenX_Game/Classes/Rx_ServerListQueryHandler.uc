@@ -4,7 +4,7 @@ class Rx_ServerListQueryHandler extends Object within Rx_Game
 `include(Engine\Classes\HttpStatusCodes.uci)
 
 var globalconfig string MasterServerURL;
-var bool bIsBusy;
+var bool bIsBusy, bQueryFailed;
 var HttpRequestInterface Request;
 
 delegate NotifyDelegate();
@@ -20,10 +20,24 @@ function GetFromServer()
 		Request.SetHeader("User-Agent", "RenX-Game");
 		Request.SetVerb("GET");
 
-		Request.ProcessRequest();
-
 		bIsBusy = true;
+		bQueryFailed = false;
+		if(!Request.ProcessRequest())
+		{
+			bQueryFailed = true;
+			bIsBusy = false;
+			NotifyDelegate();
+		}
 	}
+}
+
+// UE3's HTTP interface has no native cancel. Drop our completion callback
+// and release this handler so the next refresh can start immediately.
+function CancelQuery()
+{
+	ClearDelegates();
+	Request = None;
+	bIsBusy = false;
 }
 
 function ClearDelegates()
@@ -42,13 +56,17 @@ function OnRequestComplete(HttpRequestInterface Req,
 {
 	local JsonObject MasterServerData;
 
-	if(Response != none && Response.GetResponseCode() == `HTTP_STATUS_OK)
+	if(Req!=Request)
+		return;
+	if(bDidSucceed && Response != none && Response.GetResponseCode() == `HTTP_STATUS_OK)
 	{
 		MasterServerData = class'JsonObject'.static.DecodeJson(
 			Response.GetContentAsString());
 
-		HandleServerData(MasterServerData);
+		if(MasterServerData!=None)
+			HandleServerData(MasterServerData);
 	}
+	bQueryFailed = MasterServerData == None;
 
 	bIsBusy = false;
 	

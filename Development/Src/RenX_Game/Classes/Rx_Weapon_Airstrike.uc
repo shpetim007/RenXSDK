@@ -513,13 +513,17 @@ simulated function ActiveRenderOverlays( HUD H )
    HudMovie = RxH.HudMovie;
 
    if (!bShowLoadPanel || C == none) {
-		if (HudMovie != none) {
+		if (RxH.CanvasMain != None)
+			RxH.CanvasMain.HideLoading();
+		else if (HudMovie != none) {
 			HudMovie.HideLoadingBar();
 		}
    		return;
    }
 
-   if (HudMovie != none) {
+   if (RxH.CanvasMain != None) {
+		RxH.CanvasMain.ShowLoading(CurrentProgress/FMax(0.001,DeploymentTime)*0.025,"Airstrike in progress...");
+   } else if (HudMovie != none) {
    		HudMovie.ShowLoadingBar((CurrentProgress / DeploymentTime * 0.025f), "Airstrike in progress ...");
    } else {
 		// get the draw values

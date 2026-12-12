@@ -61,16 +61,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	Super.Update(DeltaTime, HUD);
 	if(!bMapFontRenderInfoReady && Canvas!=None)
 	{
-		MapFontRenderInfo=Canvas.CreateFontRenderInfo(false,false);
-		MapFontRenderInfo.GlowInfo.bEnableGlow=true;
-		MapFontRenderInfo.GlowInfo.GlowColor.R=0;
-		MapFontRenderInfo.GlowInfo.GlowColor.G=0;
-		MapFontRenderInfo.GlowInfo.GlowColor.B=0;
-		MapFontRenderInfo.GlowInfo.GlowColor.A=0.62;
-		MapFontRenderInfo.GlowInfo.GlowOuterRadius.X=0.22;
-		MapFontRenderInfo.GlowInfo.GlowOuterRadius.Y=0.42;
-		MapFontRenderInfo.GlowInfo.GlowInnerRadius.X=0.47;
-		MapFontRenderInfo.GlowInfo.GlowInnerRadius.Y=0.52;
+		MapFontRenderInfo = Canvas.CreateFontRenderInfo(false,true);
 		bMapFontRenderInfoReady=true;
 	}
 	if(HUD.WorldInfo!=None && CachedMapInfoWorld!=HUD.WorldInfo)
@@ -80,7 +71,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 		bRadarListReady=false;
 		bBuildingListReady=false;
 	}
-	if(MapInfo != None && MapInfo.MapMaterialInstance == None)
+	if(MapInfo != None && MapInfo.MapTexture != None && MapInfo.MapMaterialInstance == None)
 		MapInfo.FindObjectives();
 }
 
@@ -113,7 +104,10 @@ function DrawMinimap(Pawn CenterPawn)
 	// together so player-relative positions remain correct.
 	MapRotation.Yaw = RenxHud.PlayerOwner.Rotation.Yaw;
 	MapInfo.ChangeMapRotation(MapRotation);
-	DrawSquareMinimapImage(CenterPawn);
+	if(HasTerrain())
+		DrawSquareMinimapImage(CenterPawn);
+	else
+		DrawRadarGrid(MinimapX,MinimapY,MinimapSize,false);
 
 	DrawRadarActors(CenterPawn,false);
 	DrawPlayerMarker(CenterPawn,false);
@@ -138,7 +132,7 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	// Enlarge the complete tactical-map coordinate space inside its existing
 	// frame. Terrain and markers share DrawSize, so their registration stays
 	// exact while unused authored margins are pushed outside the mask.
-	ContentScale=1.22;
+	ContentScale=HasTerrain() ? 1.22 : 1.0;
 	DrawSize=Size*ContentScale;
 	DrawX=X-(DrawSize-Size)*0.5;
 	DrawY=Y-(DrawSize-Size)*0.5;
@@ -158,8 +152,10 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	// previous half-turn correction.
 	MapRotation.Yaw = MapInfo.MapYaw*182.044444+16384;
 	MapInfo.ChangeMapRotation(MapRotation);
-	MapInfo.DrawMapImage(Canvas,DrawX,DrawY,DrawSize,DrawSize,0,
-		1.0/Max(0.1,MapInfo.OverviewScale));
+	if(HasTerrain())
+		MapInfo.DrawMapImage(Canvas,DrawX,DrawY,DrawSize,DrawSize,0,1.0/OverviewZoom);
+	else
+		DrawRadarGrid(X,Y,Size,true);
 
 	DrawRadarActors(CenterPawn,true);
 	DrawBuildings(true,CenterPawn);
@@ -168,12 +164,40 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	DrawOverviewCompass();
 }
 
+function bool HasTerrain()
+{
+	return MapInfo.MapTexture!=None && MapInfo.MapMaterialInstance!=None;
+}
+
+// Some playable SDK maps have radar coordinates but no authored terrain.
+// Keep the same projection, clipping and actor visibility on a neutral grid.
+function DrawRadarGrid(float X, float Y, float Size, bool bOverview)
+{
+	local int I, Divisions;
+	local float Step, S;
+
+	Divisions = bOverview ? 16 : 8;
+	Step = Size/Divisions;
+	for(I=1; I<Divisions; ++I)
+	{
+		Canvas.SetDrawColor(103,184,207,(I==Divisions/2) ? 92 : 37);
+		Canvas.SetPos(Round(X+I*Step),Y);
+		Canvas.DrawRect(1,Size);
+		Canvas.SetPos(X,Round(Y+I*Step));
+		Canvas.DrawRect(Size,1);
+	}
+	if(bOverview)
+	{
+		S = GetMapUIScale(true);
+		DrawSmallText("RADAR  /  NO TERRAIN IMAGE",X+12*S,Y+10*S,0,true);
+	}
+}
+
 function bool CanDrawMap(Pawn CenterPawn)
 {
 	return Canvas != None
 		&& RenxHud != None
 		&& MapInfo != None
-		&& MapInfo.MapTexture != None
 		&& CenterPawn != None
 		&& MapInfo.MapExtent > 0;
 }
@@ -410,9 +434,9 @@ function bool GetMinimapMarkerPosition(vector WorldLocation, Pawn CenterPawn,
 	out vector MapPos)
 {
 	local vector Delta;
-	local float F, PixelsPerUU, ResolutionFactor, LocalX, LocalY, HalfSize;
+	local float F, PixelsPerUU, LocalX, LocalY, HalfSize;
 
-	if(MapInfo.MinimapCurrentZoom<=0 || MapInfo.MinimapRadius<=0)
+	if(MinimapWorldRange<=0)
 		return false;
 
 	// This is Rx_GFxMinimap's IconMatrix reduced to one player-relative
@@ -420,10 +444,9 @@ function bool GetMinimapMarkerPosition(vector WorldLocation, Pawn CenterPawn,
 	// applying either here would rotate marker positions a second time.
 	Delta=WorldLocation-CenterPawn.Location;
 	F=-float((RenxHud.PlayerOwner.Rotation.Yaw+16384) & 65535)*(Pi/32768.0);
-	PixelsPerUU=MapInfo.MinimapScale/float(MapInfo.MinimapCurrentZoom);
-	ResolutionFactor=MinimapSize/(2.0*float(MapInfo.MinimapRadius));
-	LocalX=(Delta.X*Cos(F)-Delta.Y*Sin(F))*PixelsPerUU*ResolutionFactor;
-	LocalY=(Delta.X*Sin(F)+Delta.Y*Cos(F))*PixelsPerUU*ResolutionFactor;
+	PixelsPerUU=MinimapSize/MinimapWorldRange;
+	LocalX=(Delta.X*Cos(F)-Delta.Y*Sin(F))*PixelsPerUU;
+	LocalY=(Delta.X*Sin(F)+Delta.Y*Cos(F))*PixelsPerUU;
 	HalfSize=MinimapSize*0.5-3*GetMapUIScale(false);
 	if(Abs(LocalX)>HalfSize || Abs(LocalY)>HalfSize)
 		return false;
@@ -449,7 +472,7 @@ function bool ShouldDrawMarker(Actor A, RxIfc_RadarMarker Marker, Pawn CenterPaw
 		// A direct Q spot is authoritative for its normal ten-second lifetime,
 		// including enemy vehicles that would otherwise fail stealth/radar
 		// visibility checks.
-		if(A.IsInState('Stealthed') && !bSpotted)
+		if(A.IsInState('Stealthed'))
 			return false;
 		if(Marker.GetRadarVisibility() != 2
 			&& !Marker.ForceVisible()
@@ -473,7 +496,7 @@ function DrawPlayerMarker(Pawn CenterPawn, bool bOverview)
 
 	P = bOverview ? MapInfo.UpdateHUDLocation(CenterPawn.Location) : MapInfo.CenterPos;
 	Icon = Rx_Vehicle(CenterPawn) != None ? PlayerVehicleIcon : PlayerInfantryIcon;
-	Size = (bOverview ? 18 : 13)*GetMapUIScale(bOverview);
+	Size = (bOverview ? 18 : 17)*GetMapUIScale(bOverview);
 	IconColor.R=175; IconColor.G=255; IconColor.B=235; IconColor.A=255;
 	if(Icon != None)
 	{
@@ -497,6 +520,17 @@ function DrawPlayerMarker(Pawn CenterPawn, bool bOverview)
 	}
 	if(bOverview)
 		DrawPlayerDirectionArrow(CenterPawn,P,Size);
+	else
+	{
+		// The player texture has a faint centre. Leave a fixed reference
+		// above it while the terrain rotates underneath the arrow.
+		Canvas.SetDrawColor(10,41,48,245);
+		DrawLine(P.X-Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,4*GetMapUIScale(false));
+		DrawLine(P.X+Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,4*GetMapUIScale(false));
+		Canvas.SetDrawColor(128,255,244,255);
+		DrawLine(P.X-Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,2*GetMapUIScale(false));
+		DrawLine(P.X+Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,2*GetMapUIScale(false));
+	}
 }
 
 function DrawBuildings(bool bOverview, Pawn CenterPawn)
@@ -618,9 +652,9 @@ function DrawOverviewCompass()
 	S=GetMapUIScale(true);
 	Pad=4*S;
 	DrawSmallText("N",OverviewX+OverviewSize*0.5,OverviewY+Pad,1,true);
-	DrawSmallText("S",OverviewX+OverviewSize*0.5,OverviewY+OverviewSize-12*S,1,true);
-	DrawSmallText("W",OverviewX+Pad,OverviewY+OverviewSize*0.5-4*S,0,true);
-	DrawSmallText("E",OverviewX+OverviewSize-Pad,OverviewY+OverviewSize*0.5-4*S,2,true);
+	DrawSmallText("S",OverviewX+OverviewSize*0.5,OverviewY+OverviewSize-19*S,1,true);
+	DrawSmallText("W",OverviewX+Pad,OverviewY+OverviewSize*0.5-8*S,0,true);
+	DrawSmallText("E",OverviewX+OverviewSize-Pad,OverviewY+OverviewSize*0.5-8*S,2,true);
 }
 
 function bool IsBuildingReady(Rx_Building B)
@@ -632,26 +666,53 @@ function bool IsBuildingReady(Rx_Building B)
 	return B.BuildingInternals!=None;
 }
 
+function string Heading(int Index)
+{
+	switch(Index&7)
+	{
+		case 0: return "N";
+		case 1: return "NE";
+		case 2: return "E";
+		case 3: return "SE";
+		case 4: return "S";
+		case 5: return "SW";
+		case 6: return "W";
+	}
+	return "NW";
+}
+
 function DrawCompassTicks()
 {
-	local float S, X, Y;
-	local int Degrees;
-	local string Heading;
+	local float S, X, Y, TickX, Degrees, Center, TickHeight;
+	local int I, Step;
+	local string Bearing;
 
 	S = GetMapUIScale(false);
 	X = MinimapX+MinimapSize*0.5;
-	Y = MinimapY+5*S;
-	Degrees = int(float(RenxHud.PlayerOwner.Rotation.Yaw & 65535)*360.0/65536.0);
-	if(Degrees >= 315 || Degrees < 45)
-		Heading = "N";
-	else if(Degrees < 135)
-		Heading = "E";
-	else if(Degrees < 225)
-		Heading = "S";
-	else
-		Heading = "W";
-	Canvas.Font = Font'RenxHud.Font.AgentConDB';
-	DrawSmallText(Heading@" "$Degrees$Chr(176),X,Y,1);
+	Y = MinimapY+2*S;
+	Degrees = float(RenxHud.PlayerOwner.Rotation.Yaw & 65535)*360.0/65536.0;
+	Center = Degrees/15;
+	Step = Round(Center);
+	Canvas.SetDrawColor(4,13,22,173);
+	Canvas.SetPos(MinimapX+2*S,Y);
+	Canvas.DrawRect(MinimapSize-4*S,22*S);
+	for(I=Step-6; I<=Step+6; ++I)
+	{
+		TickX = X+(I-Center)*MinimapSize/12.5;
+		if(TickX<MinimapX+6*S || TickX>MinimapX+MinimapSize-6*S)
+			continue;
+		TickHeight = I%3==0 ? 6*S : 3*S;
+		Canvas.SetDrawColor(171,217,230,215);
+		Canvas.SetPos(Round(TickX),Y+22*S-TickHeight);
+		Canvas.DrawRect(FMax(1,S),TickHeight);
+		if(I%3==0 && Abs(TickX-X)>34*S && Abs(TickX-X)<MinimapSize*0.5-12*S)
+			DrawSmallText(Heading((I+24)/3),TickX,Y,1);
+	}
+	Bearing = Right("00"$string(int(Degrees)),3);
+	DrawSmallText(Heading(Round(Degrees/45))@" "$Bearing,X,Y,1);
+	Canvas.SetDrawColor(122,255,237,255);
+	Canvas.SetPos(X-S,Y+16*S);
+	Canvas.DrawRect(FMax(2,2*S),8*S);
 }
 
 function DrawMapFrame(float X, float Y, float W, float H, optional bool bShowTeamAccent=true)
@@ -723,7 +784,9 @@ function DrawSmallText(string Text, float X, float Y, byte Alignment,
 {
 	local float XL,YL,S;
 
-	S = 0.48*GetMapUIScale(bOverview);
+	Canvas.Font = class'Rx_HUD_CanvasView'.default.MenuFont;
+	Canvas.TextSize("Ag",XL,YL);
+	S = FMax(10,16*GetMapUIScale(bOverview))/FMax(1,YL);
 	if(Alignment!=0)
 	{
 		Canvas.TextSize(Text,XL,YL,S,S);

@@ -413,13 +413,17 @@ simulated function ActiveRenderOverlays( HUD H )
    HudMovie = RxH.HudMovie;
 
    if (LastPos != Owner.Location || !bShowLoadPanel || C == none) {
-		if (HudMovie != none) {
+		if (RxH.CanvasMain != None)
+			RxH.CanvasMain.HideLoading();
+		else if (HudMovie != none) {
 			HudMovie.HideLoadingBar();
 		}
 		return;
    } 
 
-   if (HudMovie != none) {
+   if (RxH.CanvasMain != None) {
+		RxH.CanvasMain.ShowLoading(CurrentProgress,CurrentProgress<0.5 ? "Loading coordinates..." : "Connecting to satellite...");
+   } else if (HudMovie != none) {
 	
 	   if (CurrentProgress < 0.5){
 			HudMovie.ShowLoadingBar(CurrentProgress, "Loading Coordinates ...");

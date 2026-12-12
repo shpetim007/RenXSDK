@@ -7,7 +7,7 @@ enum ECanvasPausePage
 	PCP_Settings, PCP_Resume, PCP_Exit
 };
 
-var ECanvasPausePage Page, LastPage, FocusPage, Prompt;
+var ECanvasPausePage Page, LastPage, FocusPage, Prompt, AfterSettings;
 var Rx_HUD_CanvasSettings SettingsMenu;
 var Rx_HUD_CanvasChat Chat;
 var Rx_HUD_CanvasDonate Gifts;
@@ -39,6 +39,8 @@ function CloseMenu()
 	if(Page == PCP_Settings)
 	{
 		Page = LastPage;
+		if(SettingsMenu!=None)
+			SettingsMenu.Shutdown();
 		SettingsMenu = None;
 	}
 }
@@ -113,14 +115,6 @@ function Draw()
 	FadeAmount = FClamp((PC.WorldInfo.RealTimeSeconds-StartTime)*8,0,1);
 	Cover(MakeColor(19,32,46,byte(175*FadeAmount)));
 	Picture(Vignette,-LeftEdge/Unit,-TopEdge/Unit,Canvas.SizeX/Unit,Canvas.SizeY/Unit,false,FadeAmount*0.67);
-	if(Page == PCP_Settings)
-	{
-		SettingsMenu.RenderSettings(62*Unit+LeftEdge,90*Unit+TopEdge,1242*Unit,578*Unit,Unit);
-		Button('Back',0,"BACK",1123,691,193,42);
-		DrawCursor();
-		return;
-	}
-
 	Nav(PCP_Scores,"SCOREBOARD",50,201);
 	Nav(PCP_Help,"HOW TO PLAY",252,203);
 	Nav(PCP_Chat,"CHAT",547,122);
@@ -133,6 +127,10 @@ function Draw()
 
 	switch(Page)
 	{
+		case PCP_Settings:
+			Subtitle = "CUSTOMIZE YOUR GAME";
+			SettingsMenu.Render();
+			break;
 		case PCP_Help:
 			Subtitle = "QUICK TUTORIAL ON HOW TO PLAY";
 			DrawHelp();
@@ -184,6 +182,17 @@ function DrawHelp()
 	Guide.Render(Zoom);
 	Region('Guide',0,161,125,1044,527);
 	Button('Guide',0,Zoom==0 ? "ENLARGE GUIDE" : (Zoom==3 ? "SHOW ALL" : "NEXT PANEL"),568,696,230,33,false,false,true);
+}
+
+function LeaveSettings()
+{
+	if(SettingsMenu!=None)
+		SettingsMenu.Shutdown();
+	SettingsMenu = None;
+	Page = LastPage;
+	FocusPage = Page;
+	if(AfterSettings!=Page && AfterSettings!=PCP_Settings)
+		Choose(AfterSettings);
 }
 
 function Choose(ECanvasPausePage Choice)
@@ -247,12 +256,12 @@ function HandleKey(name Key)
 			bConfirm = !bConfirm;
 		return;
 	}
-	if(Page==PCP_Settings)
+	if(Page==PCP_Settings && SettingsMenu!=None)
 	{
-		if(Key=='Escape')
-			Choose(LastPage);
-		else if(SettingsMenu != None)
-			SettingsMenu.OnKeyPress(Key);
+		if(!SettingsMenu.bDiscard)
+			AfterSettings = LastPage;
+		if(!SettingsMenu.HandleKey(Key))
+			LeaveSettings();
 		return;
 	}
 	if(Page==PCP_Chat && Chat!=None && Chat.HandleKey(Key))
@@ -312,10 +321,19 @@ function HandleLeftClick(int MX, int MY)
 		if(Page==PCP_Donate && Gifts!=None && Gifts.Click(MX,MY))
 			return;
 	}
-	if(!Pick(MX,MY,Action,Index))
+	Pick(MX,MY,Action,Index);
+	if(Page==PCP_Settings && SettingsMenu!=None)
 	{
-		if(Page==PCP_Settings && SettingsMenu!=None)
-			SettingsMenu.HandleLeftClick(MX,MY,62*Unit+LeftEdge,90*Unit+TopEdge,1242*Unit,578*Unit,Unit);
+		if(!SettingsMenu.bDiscard)
+			AfterSettings = LastPage;
+		if(!SettingsMenu.IsModal() && Action=='Nav')
+		{
+			AfterSettings = ECanvasPausePage(Index);
+			if(SettingsMenu.CloseRequested())
+				LeaveSettings();
+		}
+		else if(!SettingsMenu.Click(MX,MY))
+			LeaveSettings();
 		return;
 	}
 	switch(Action)

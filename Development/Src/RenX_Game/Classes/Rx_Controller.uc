@@ -377,6 +377,13 @@ replication
 		Misc_SpeedModifier, Misc_RateOfFireMod, Misc_ReloadSpeedMod, RespawnTimeModifier, CapturePoint, NextNameChangeTime, NameChanges; //The ones the Client actually needs to know
 }
 
+// Also available while the original Scaleform menus are selected.
+exec function SetCanvasHUD(bool bEnabled)
+{
+	class'Rx_HUD_Config'.static.SelectCanvas(bEnabled);
+	ClientMessage((bEnabled ? "Canvas" : "Scaleform") @ "will be used on the next map or menu load.");
+}
+
 event ClearOnlineDelegates()
 {
 	local Rx_Game Game;
@@ -8015,12 +8022,15 @@ reliable server function SendRconOutCommand(string Command)
 
 reliable client function PlayKillSound()
 {
+	if (Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).SystemSettingsHandler!=None)
+		PreviewKillSound(Rx_HUD(myHUD).SystemSettingsHandler.GetKillSound());
+}
+
+simulated function PreviewKillSound(int Preference)
+{
 	local SoundCue CustomSound;
 
-	CustomSound = SoundCue(DynamicLoadObject(CustomKillsound, class'SoundCue'));
-
-	//play kill sound based on settings (nBab)
-	switch (Rx_HUD(myHUD).SystemSettingsHandler.GetKillSound())
+	switch (Preference)
 	{
 		case 0:
 			ClientPlaySound(SoundCue'RX_SoundEffects.SFX.SC_Boink');
@@ -8038,6 +8048,8 @@ reliable client function PlayKillSound()
 			ClientPlaySound(SoundCue'RX_SoundEffects.Kill_Sounds.S_Goat_Cue');
 			break;
 		case 5:
+			if(CustomKillsound!="")
+				CustomSound = SoundCue(DynamicLoadObject(CustomKillsound, class'SoundCue', true));
 			if (CustomSound != None)
 				ClientPlaySound(CustomSound);
 		default:

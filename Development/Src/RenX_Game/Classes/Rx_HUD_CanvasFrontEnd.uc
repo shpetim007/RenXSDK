@@ -6,7 +6,7 @@ enum EFrontEndPage
 	FEP_Home, FEP_Skirmish, FEP_Multiplayer, FEP_Settings, FEP_Extras, FEP_Exit
 };
 
-var EFrontEndPage Page;
+var EFrontEndPage Page, AfterSettings;
 var int Highlighted, CreditOffset;
 var float StartedAt;
 var Texture2D Logo;
@@ -178,12 +178,11 @@ function Draw()
 			break;
 		case FEP_Multiplayer:
 			Subtitle = "PLAY ONLINE OR ON A LOCAL NETWORK";
-			Browser.RenderBrowser(LeftEdge+60*Unit,TopEdge+150*Unit,1246*Unit,510*Unit,Unit);
+			Browser.Render();
 			break;
 		case FEP_Settings:
 			Subtitle = "CUSTOMIZE YOUR GAME";
-			SettingsMenu.RenderSettings(LeftEdge+60*Unit,TopEdge+134*Unit,1246*Unit,529*Unit,Unit);
-			Button('Back',0,"BACK",1150,664,155,32);
+			SettingsMenu.Render();
 			break;
 		case FEP_Extras:
 			Subtitle = "MEET THE DEVELOPMENT TEAM";
@@ -230,18 +229,26 @@ function LeavePage()
 	}
 	if(Page==FEP_Multiplayer && Browser!=None)
 	{
-		Game.NotifyPingFinished = None;
-		Game.NotifyServerListUpdate = None;
+		Browser.Leave();
 		Browser = None;
 	}
-	if(Page==FEP_Settings)
+	if(SettingsMenu!=None)
+	{
+		SettingsMenu.Shutdown();
 		SettingsMenu = None;
+	}
 }
 
 function SelectPage(EFrontEndPage Choice)
 {
+	AfterSettings = FEP_Home;
 	if(Choice==FEP_Exit)
 	{
+		if(Page==FEP_Settings)
+		{
+			LeavePage();
+			Page = FEP_Home;
+		}
 		bConfirm = false;
 		Prompt = 'Exit';
 		return;
@@ -284,16 +291,16 @@ function OnKeyPress(name Key)
 	}
 	if(Page==FEP_Skirmish && Skirmish!=None && Skirmish.HandleKey(Key))
 		return;
-	if(Page==FEP_Settings && SettingsMenu!=None && Key!='Escape')
+	if(Page==FEP_Settings && SettingsMenu!=None)
 	{
-		SettingsMenu.OnKeyPress(Key);
+		if(!SettingsMenu.bDiscard)
+			AfterSettings = FEP_Home;
+		if(!SettingsMenu.HandleKey(Key))
+			SelectPage(AfterSettings);
 		return;
 	}
-	if(Page==FEP_Multiplayer && Browser!=None && Key!='Escape')
-	{
-		Browser.OnKeyPress(Key);
+	if(Page==FEP_Multiplayer && Browser!=None && Browser.HandleKey(Key))
 		return;
-	}
 	if(Key=='Escape')
 		SelectPage(Page==FEP_Home ? FEP_Exit : FEP_Home);
 	else if(Page==FEP_Extras)
@@ -320,12 +327,20 @@ function OnKeyPress(name Key)
 
 function HandleChar(string Ch)
 {
+	if(Prompt!='None')
+		return;
+	if(Page==FEP_Multiplayer && Browser!=None)
+		Browser.HandleChar(Ch);
 }
 
 function PointerReleased()
 {
+	if(SettingsMenu!=None)
+		SettingsMenu.bPointerDown = false;
 	if(Skirmish!=None)
 		Skirmish.bPointerDown = false;
+	if(Browser!=None && Browser.HostMenu!=None)
+		Browser.HostMenu.bPointerDown = false;
 }
 
 function checkForLeftClick(int MouseX, int MouseY)
@@ -338,6 +353,25 @@ function checkForLeftClick(int MouseX, int MouseY)
 	{
 		if(Action=='Accept' || Action=='Cancel')
 			Confirm(Action=='Accept');
+		return;
+	}
+	if(Page==FEP_Settings && SettingsMenu!=None)
+	{
+		if(!SettingsMenu.bDiscard)
+			AfterSettings = FEP_Home;
+		if(!SettingsMenu.IsModal() && Action=='Nav')
+		{
+			AfterSettings = EFrontEndPage(Index);
+			if(SettingsMenu.CloseRequested())
+				SelectPage(AfterSettings);
+		}
+		else if(!SettingsMenu.Click(MouseX,MouseY))
+			SelectPage(AfterSettings);
+		return;
+	}
+	if(Page==FEP_Multiplayer && Browser!=None && Browser.IsModal())
+	{
+		Browser.Click(MouseX,MouseY);
 		return;
 	}
 	if(Page==FEP_Skirmish && Skirmish!=None && Skirmish.PopupID>=0)
@@ -356,10 +390,9 @@ function checkForLeftClick(int MouseX, int MouseY)
 	}
 	if(Page==FEP_Skirmish && Skirmish!=None && !Skirmish.Click(MouseX,MouseY))
 		SelectPage(FEP_Home);
-	if(Page==FEP_Multiplayer && Browser!=None)
-		Browser.HandleLeftClick(MouseX,MouseY,LeftEdge+60*Unit,TopEdge+150*Unit,1246*Unit,510*Unit,Unit);
-	if(Page==FEP_Settings && SettingsMenu!=None)
-		SettingsMenu.HandleLeftClick(MouseX,MouseY,LeftEdge+60*Unit,TopEdge+134*Unit,1246*Unit,529*Unit,Unit);
+	if(Page==FEP_Multiplayer && Browser!=None && !Browser.Click(MouseX,MouseY))
+		SelectPage(FEP_Home);
+
 }
 
 defaultproperties

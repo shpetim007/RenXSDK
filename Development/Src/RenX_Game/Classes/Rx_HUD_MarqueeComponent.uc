@@ -50,7 +50,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 
 function Draw() {
     local float PosX, PosY; 
-    local float ResY; //ResX 
+    local float ResY, CardWidth;
 
     if(RenxHud == none)
         return; 
@@ -60,12 +60,15 @@ function Draw() {
         //ResX = RenxHUD.SizeX / 1280.0;
         ResY = RenxHUD.SizeY / 720.0;
 
-        PosX = (RenxHUD.SizeX * 0.5) - 500;
-        PosY = ScreenPositionY * ResY; 
+        CardWidth = 1000;
+        if (RenxHud.CanvasMain != None)
+            CardWidth = FMin(RenxHUD.SizeX*0.58, 680*ResY);
+        PosX = (RenxHUD.SizeX-CardWidth)*0.5;
+        PosY = RenxHud.CanvasMain != None ? 5*ResY : ScreenPositionY*ResY;
 
         RenXHud.Canvas.SetPos(PosX, PosY);
         //RenXHud.Canvas.DrawMaterialTile(Marquees[0].CardMIC, 1000, 148,1.0,1.0,1.0,1.0);
-        RenXHud.Canvas.DrawMaterialTile(Marquees[0].CardMIC, 1000, 148,,,1.0,1.0);
+        RenXHud.Canvas.DrawMaterialTile(Marquees[0].CardMIC, CardWidth, CardWidth*0.148,,,1.0,1.0);
     }
 }
 

@@ -799,6 +799,7 @@ function ResetVignette()
 
 function UpdateRadioCommandList()
 {
+	RadioCommand = SystemSettingsHandler.RadioCommand;
 	switch (SystemSettingsHandler.RadioCommand)
 	{
 		case 2:
@@ -835,7 +836,7 @@ function MusicPlayerOnAudioFinished(AudioComponent AC)
 
 	i = JukeBox.JukeBoxList.Find('TheSoundCue', WorldInfo.MusicComp.SoundCue);
 	
-	if (RxPauseMenuMovie != none && RxPauseMenuMovie.SettingsView.MusicTracklist != none)
+	if (RxPauseMenuMovie != none && RxPauseMenuMovie.SettingsView != none && RxPauseMenuMovie.SettingsView.MusicTracklist != none)
 	{
 			RxPauseMenuMovie.SettingsView.MusicTracklist.SetInt("selectedIndex", i);
 
@@ -999,7 +1000,8 @@ function DrawHudCompoenents()
 		return;
 	}
 
-	if(DrawTargetBox && TargetingBox != None)	TargetingBox.Draw(); // Targeting box isn't fully separated from this class yet so we can't draw it here.
+	if(DrawTargetBox && TargetingBox != None && (CanvasMain==None || !PlayerOwner.IsInState('Dead')))
+		TargetingBox.Draw(); // Targeting box isn't fully separated from this class yet so we can't draw it here.
 	if(DrawPlayerNames && PlayerNames != None)	PlayerNames.Draw();
 	if(DrawCaptureProgress && CaptureProgress != None)	CaptureProgress.Draw();
 	if(HUDVignette != none) HUDVignette.Draw();
@@ -2780,6 +2782,7 @@ function OpenOverviewMap()
 	bToggleOverviewMap = true;
 	if(CanvasMain != None)
 	{
+		CanvasMain.FirstOverviewRow = 0;
 		CanvasMain.bShowOverview = true;
 		return;
 	}
@@ -3565,6 +3568,7 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 	local bool bPress;
 	local name NavKey;
 	local Rx_HUD_CanvasScoreboard Board;
+	local Rx_HUD_CanvasSettings Settings;
 
 	bPress = EventType == IE_Pressed || EventType == IE_DoubleClick;
 	NavKey = class'Rx_HUD_CanvasView'.static.MenuKey(Key);
@@ -3573,8 +3577,19 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 			|| NavKey == 'Delete' || NavKey == 'BackSpace';
 	if(CanvasFrontEnd != None || (CanvasPauseMenu != None && CanvasPauseMenu.bEnabled))
 	{
-		if(EventType == IE_Released && Key == 'LeftMouseButton' && CanvasFrontEnd != None)
-			CanvasFrontEnd.PointerReleased();
+		Settings = CanvasFrontEnd!=None ? CanvasFrontEnd.SettingsMenu : CanvasPauseMenu.SettingsMenu;
+		if(EventType == IE_Released && Key == 'LeftMouseButton')
+		{
+			if(CanvasFrontEnd != None)
+				CanvasFrontEnd.PointerReleased();
+			else if(Settings!=None)
+				Settings.bPointerDown = false;
+		}
+		if(Settings!=None && Settings.Capturing())
+		{
+			NavKey = Key;
+			bPress = EventType==IE_Pressed;
+		}
 		if(bPress)
 		{
 			if(NavKey == 'LeftMouseButton')
@@ -3586,6 +3601,8 @@ function bool HandleCanvasKey(name Key, EInputEvent EventType, int MX, int MY)
 		}
 		return true;
 	}
+	if(CanvasMain!=None && CanvasMain.bShowOverview)
+		return bPress && CanvasMain.OverviewKey(NavKey);
 	if(CanvasMain == None || (!bCanvasResultsActive && !CanvasMain.bShowFullScoreboard))
 		return false;
 	Board = CanvasMain.Board;

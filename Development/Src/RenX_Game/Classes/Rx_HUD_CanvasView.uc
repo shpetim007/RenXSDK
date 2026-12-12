@@ -347,7 +347,7 @@ function string EditLine(string Value, int Caret, int Width, optional bool bSecr
 		Display = Value;
 	Start=Max(0,Caret-Width+2);
 	Display = Mid(Display,Start,Width);
-	if((RenxHud.WorldInfo.RealTimeSeconds % 1.0)<0.58)
+	if(Caret>=0 && (RenxHud.WorldInfo.RealTimeSeconds % 1.0)<0.58)
 		Display=Left(Display,Caret-Start)$"|"$Mid(Display,Caret-Start);
 	return Display;
 }
