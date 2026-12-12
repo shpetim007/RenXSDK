@@ -3,7 +3,7 @@ class Rx_HUD_CanvasPauseMenu extends Rx_HUD_CanvasView;
 
 enum ECanvasPausePage
 {
-	PCP_Scores, PCP_Help, PCP_Chat, PCP_Suicide, PCP_ChangeTeam, PCP_Donate,
+	PCP_Scores, PCP_Help, PCP_Chat, PCP_Vote, PCP_Suicide, PCP_ChangeTeam, PCP_Donate,
 	PCP_Settings, PCP_Resume, PCP_Exit
 };
 
@@ -88,6 +88,10 @@ function bool Available(ECanvasPausePage Choice)
 			return !RenxHud.bCanvasResultsActive;
 		case PCP_Chat:
 			return PC.WorldInfo.NetMode != NM_Standalone;
+		case PCP_Vote:
+			return !RenxHud.bCanvasResultsActive && PC.WorldInfo.NetMode!=NM_Standalone
+				&& PC.PlayerReplicationInfo!=None && !PC.PlayerReplicationInfo.bOnlySpectator
+				&& PC.Com_Menu==None && PC.VoteHandlerClass!=None && PC.WorldInfo.TimeSeconds>=PC.NextVoteTime;
 		case PCP_Donate:
 			return !RenxHud.bCanvasResultsActive && PC.PlayerReplicationInfo != None
 				&& !PC.PlayerReplicationInfo.bOnlySpectator && PC.GetTeamNum()<2;
@@ -117,10 +121,11 @@ function Draw()
 	Picture(Vignette,-LeftEdge/Unit,-TopEdge/Unit,Canvas.SizeX/Unit,Canvas.SizeY/Unit,false,FadeAmount*0.67);
 	Nav(PCP_Scores,"SCOREBOARD",50,201);
 	Nav(PCP_Help,"HOW TO PLAY",252,203);
-	Nav(PCP_Chat,"CHAT",547,122);
-	Nav(PCP_Suicide,"SUICIDE",670,162);
-	Nav(PCP_ChangeTeam,"CHANGE TEAMS",833,235);
-	Nav(PCP_Donate,"DONATE CREDITS",1069,247);
+	Nav(PCP_Chat,"CHAT",514,109);
+	Nav(PCP_Vote,"VOTE",624,104);
+	Nav(PCP_Suicide,"SUICIDE",729,135);
+	Nav(PCP_ChangeTeam,"CHANGE TEAMS",865,217);
+	Nav(PCP_Donate,"DONATE CREDITS",1083,233);
 	Nav(PCP_Settings,"SETTINGS",50,169,true);
 	Nav(PCP_Resume,RenxHud.bCanvasResultsActive ? "RESULTS" : "RESUME",1064,146,true);
 	Nav(PCP_Exit,"EXIT",1211,105,true);
@@ -159,7 +164,7 @@ function Draw()
 	else if(PC.WorldInfo.GRI != None)
 		Server = PC.WorldInfo.GRI.ServerName;
 	Label(Server$"   /   "$Caps(PC.WorldInfo.GetMapName(true)),51,91,612,23,Dim);
-	Label(Subtitle,681,91,634,23,Ink,2);
+	Label(Subtitle,681,91,634,25,Ink,2,0.76);
 
 	if(Prompt!=PCP_Resume)
 	{
@@ -204,6 +209,10 @@ function Choose(ECanvasPausePage Choice)
 		Gifts.bEntry = false;
 	switch(Choice)
 	{
+		case PCP_Vote:
+			RenxHud.CloseCanvasPauseMenu();
+			PC.EnableVoteMenu(false);
+			break;
 		case PCP_Resume:
 			RenxHud.CloseCanvasPauseMenu();
 			break;
@@ -246,6 +255,8 @@ function HandleKey(name Key)
 	local int Direction, Next;
 	if(PC == None)
 		return;
+	if(Key=='XboxTypeS_Y' && Page!=PCP_Settings)
+		Key = 'Tab';
 	if(Prompt!=PCP_Resume)
 	{
 		if(Key=='Escape')
@@ -264,11 +275,11 @@ function HandleKey(name Key)
 			LeaveSettings();
 		return;
 	}
-	if(Page==PCP_Chat && Chat!=None && Chat.HandleKey(Key))
+	if(FocusPage==Page && Page==PCP_Chat && Chat!=None && Chat.HandleKey(Key))
 		return;
-	if(Page==PCP_Donate && Gifts!=None && Gifts.HandleKey(Key))
+	if(FocusPage==Page && Page==PCP_Donate && Gifts!=None && Gifts.HandleKey(Key))
 		return;
-	if(Page==PCP_Scores && RenxHud.CanvasMain.Board!=None && RenxHud.CanvasMain.Board.HandleKey(Key))
+	if(FocusPage==Page && Page==PCP_Scores && RenxHud.CanvasMain.Board!=None && RenxHud.CanvasMain.Board.HandleKey(Key))
 		return;
 	if(Key=='Escape' || Key=='XboxTypeS_Start')
 	{
@@ -302,7 +313,7 @@ function HandleKey(name Key)
 
 function HandleChar(string Ch)
 {
-	if(Prompt!=PCP_Resume)
+	if(Prompt!=PCP_Resume || FocusPage!=Page)
 		return;
 	if(Page==PCP_Chat && Chat!=None)
 		Chat.HandleChar(Ch);
@@ -316,10 +327,19 @@ function HandleLeftClick(int MX, int MY)
 	local int Index;
 	if(Prompt==PCP_Resume)
 	{
+		if(Page==PCP_Scores && RenxHud.CanvasMain.Board!=None && RenxHud.CanvasMain.Board.bInPause
+			&& RenxHud.CanvasMain.Board.Click(MX,MY))
+			return;
 		if(Page==PCP_Chat && Chat!=None && Chat.Click(MX,MY))
+		{
+			FocusPage = Page;
 			return;
+		}
 		if(Page==PCP_Donate && Gifts!=None && Gifts.Click(MX,MY))
+		{
+			FocusPage = Page;
 			return;
+		}
 	}
 	Pick(MX,MY,Action,Index);
 	if(Page==PCP_Settings && SettingsMenu!=None)

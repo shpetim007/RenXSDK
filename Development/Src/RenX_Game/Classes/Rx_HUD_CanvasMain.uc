@@ -1079,11 +1079,30 @@ function DrawSpectatorInfo()
 	DrawTextAt(SpectatorHint, X+W*0.5,Y+24*S,ColorWhite,0.34*S,1,W-10*S);
 }
 
+function MatchLabels(Rx_GRI GRI, out string GameState, out string TimerText)
+{
+	local int Seconds, Minutes;
+
+	if(GRI.TimeLimit > 0)
+		Seconds = Max(0, GRI.RemainingTime);
+	else
+		Seconds = Max(0, GRI.ElapsedTime);
+	Minutes = Seconds / 60;
+	TimerText = TwoDigits(Minutes) $ ":" $ TwoDigits(Seconds % 60);
+	if(GRI.bMatchIsOver)
+		GameState="GAME OVER";
+	else if(GRI.TimeStatus != "")
+		GameState=Caps(GRI.TimeStatus);
+	else if(GRI.bMatchHasBegun)
+		GameState="ALL OUT WAR";
+	else
+		GameState="WARMUP";
+}
+
 function DrawMatchInfo()
 {
 	local Rx_GRI GRI;
 	local string TimerText, GameState;
-	local int Seconds, Minutes;
 	local float S, X, Y, W, H, TeamW;
 
 	GRI = Rx_GRI(RenxHud.WorldInfo.GRI);
@@ -1102,20 +1121,7 @@ function DrawMatchInfo()
 	DrawTextureAspect(Texture2D'RenXScoreboard.T_BGLogo_GDI',X+TeamW-26*S,Y+5*S,24*S,24*S,GDIColor);
 	DrawTextureAspect(Texture2D'RenXScoreboard.T_BGLogo_Nod',X+W-TeamW+2*S,Y+5*S,24*S,24*S,NodColor);
 
-	if(GRI.TimeLimit > 0)
-		Seconds = Max(0, GRI.RemainingTime);
-	else
-		Seconds = Max(0, GRI.ElapsedTime);
-	Minutes = Seconds / 60;
-	TimerText = TwoDigits(Minutes) $ ":" $ TwoDigits(Seconds % 60);
-	if(GRI.bMatchIsOver)
-		GameState="GAME OVER";
-	else if(GRI.TimeStatus != "")
-		GameState=Caps(GRI.TimeStatus);
-	else if(GRI.bMatchHasBegun)
-		GameState="ALL OUT WAR";
-	else
-		GameState="WARMUP";
+	MatchLabels(GRI,GameState,TimerText);
 
 	if(GRI.Teams.Length>0 && Rx_TeamInfo(GRI.Teams[0])!=None)
 		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[0]).GetDisplayRenScore()),
@@ -1354,7 +1360,7 @@ function DrawPawnInfo()
 		Reserve = Weapon.GetReserveAmmo();
 	}
 	if(Weapon.WeaponIconTexture!=None)
-		DrawTextureAspect(Weapon.WeaponIconTexture,X+W-128*S,Y,120*S,46*S,ColorWhite);
+		DrawTextureAspect(Weapon.WeaponIconTexture,X+W-146*S,Y-6*S,138*S,56*S,ColorWhite);
 	DrawTextAt(WeaponName,X+W-8*S,Y+47*S,ColorWhite,0.54*S,2,W-12*S);
 	DrawAmmoCount(X+W-8*S,Y+70*S,Ammo,Reserve,Weapon.HasInfiniteAmmo());
 	if(ReloadPct>0)
@@ -1363,7 +1369,7 @@ function DrawPawnInfo()
 		DrawTextAt("RELOADING",X+W-8*S,Y+31*S,NeutralColor,0.42*S,2);
 	}
 	if(P.InvManager!=None)
-		DrawWeaponWheel(P,Weapon,X+W-62*S,Y-206*S,56*S,196*S);
+		DrawWeaponWheel(P,Weapon,X+W-88*S,Y-222*S,81*S,207*S);
 	DrawInventoryCounts(PRI,X,Y,W);
 	DrawAbilityStatus(Infantry,X,Y,W);
 }
@@ -1488,7 +1494,7 @@ function DrawWeaponWheel(Pawn P, Rx_Weapon ActiveWeapon,
 		WheelWeapon=CachedWeapons[Index];
 		if(WheelWeapon==None || WheelWeapon.WeaponIconTexture==None)
 			continue;
-		IconSize=FMin((48-I*1.4)*S,W-3*S);
+		IconSize=FMin((78-I*2)*S,FMin(CellH*1.9,W-3*S));
 		IconX=X+(W-IconSize)*0.5;
 		IconY=Y+H-(I+0.5)*CellH-IconSize*0.5;
 		IconColor=ColorWhite;
@@ -1808,6 +1814,7 @@ function ParseRichText(string Source, Color BaseColor, out array<CanvasTextRun> 
 	local string Tag, Chunk, HexColor;
 	local int TagStart, TagEnd, HashAt;
 	local Color CurrentColor;
+	local array<Color> Parents;
 
 	CurrentColor=BaseColor;
 	while(Source!="")
@@ -1838,6 +1845,7 @@ function ParseRichText(string Source, Color BaseColor, out array<CanvasTextRun> 
 				Chunk="";
 				if(Left(Tag,5)=="FONT ")
 				{
+					Parents.AddItem(CurrentColor);
 					HashAt=InStr(Tag,"#");
 					if(HashAt!=INDEX_NONE)
 					{
@@ -1845,8 +1853,11 @@ function ParseRichText(string Source, Color BaseColor, out array<CanvasTextRun> 
 						CurrentColor=ColorFromMarkup(HexColor,BaseColor.A);
 					}
 				}
-				else if(Left(Tag,5)=="/FONT")
-					CurrentColor=BaseColor;
+				else if(Tag=="/FONT" && Parents.Length>0)
+				{
+					CurrentColor=Parents[Parents.Length-1];
+					Parents.Length=Parents.Length-1;
+				}
 				else if(Left(Tag,2)=="BR")
 					Chunk=" ";
 			}
@@ -1862,31 +1873,30 @@ function ParseRichText(string Source, Color BaseColor, out array<CanvasTextRun> 
 
 function Color ColorFromMarkup(string HexColor, byte TextAlpha)
 {
-	local Color C;
+	local int I, Nibble, RGB;
 
-	C.A=TextAlpha;
-	switch(Caps(HexColor))
+	HexColor = Caps(HexColor);
+	if(Len(HexColor)!=6)
+		return MakeColor(255,255,255,TextAlpha);
+	for(I=0; I<6; ++I)
 	{
-		case "FFC600": C.R=255; C.G=198; C.B=0; break;
-		case "FF0000": C.R=255; C.G=0; C.B=0; break;
-		case "00FF00": C.R=0; C.G=255; C.B=0; break;
-		case "00FF7F": C.R=0; C.G=255; C.B=127; break;
-		case "2288FF": C.R=34; C.G=136; C.B=255; break;
-		case "0055FF": C.R=0; C.G=85; C.B=255; break;
-		case "22BBFF": C.R=34; C.G=187; C.B=255; break;
-		case "E8DAEF": C.R=232; C.G=218; C.B=239; break;
-		case "FFFF00": C.R=255; C.G=255; C.B=0; break;
-		default: C.R=255; C.G=255; C.B=255; break;
+		Nibble = InStr("0123456789ABCDEF",Mid(HexColor,I,1));
+		if(Nibble<0)
+			return MakeColor(255,255,255,TextAlpha);
+		RGB = (RGB<<4) | Nibble;
 	}
-	return C;
+	return MakeColor(RGB>>16,(RGB>>8)&255,RGB&255,TextAlpha);
 }
 
-function string DecodeTextEntities(string Text)
+static function string DecodeTextEntities(string Text)
 {
 	Text=Repl(Text,"&lt;","<");
 	Text=Repl(Text,"&gt;",">");
 	Text=Repl(Text,"&#92;","\\");
-	return Text;
+	Text=Repl(Text,"&quot;","\"");
+	Text=Repl(Text,"&#39;","'");
+	Text=Repl(Text,"&nbsp;"," ");
+	return Repl(Text,"&amp;","&");
 }
 
 function DrawVote()
@@ -2276,26 +2286,29 @@ function string TwoDigits(int Value)
 
 static function string StripMarkup(string Source)
 {
-	local string Result, C;
-	local int i;
-	local bool bInTag;
+	local int First, Last;
+	local string Result, Tag;
 
-	Source = Repl(Source, "<br>", " ");
-	Source = Repl(Source, "<br/>", " ");
-	Source = Repl(Source, "&lt;", "<");
-	Source = Repl(Source, "&gt;", ">");
-	Source = Repl(Source, "&#92;", "\\");
-	for(i=0; i<Len(Source); ++i)
+	// Strip the SDK's formatting first. Decoding earlier turns literal
+	// angle brackets in names and radio commands into spurious tags.
+	First = InStr(Source,"<");
+	while(First>=0)
 	{
-		C = Mid(Source,i,1);
-		if(C == "<")
-			bInTag = true;
-		else if(C == ">")
-			bInTag = false;
-		else if(!bInTag)
-			Result $= C;
+		Result $= Left(Source,First);
+		Source = Mid(Source,First);
+		Last = InStr(Source,">");
+		if(Last<0)
+			break;
+		Tag = Caps(Mid(Source,1,Last-1));
+		if(Left(Tag,2)=="BR")
+			Result $= " ";
+		else if(Left(Tag,5)!="FONT " && Tag!="/FONT" && Tag!="B" && Tag!="/B"
+			&& Tag!="I" && Tag!="/I" && Tag!="U" && Tag!="/U" && Tag!="P" && Tag!="/P")
+			Result $= Left(Source,Last+1);
+		Source = Mid(Source,Last+1);
+		First = InStr(Source,"<");
 	}
-	return Result;
+	return DecodeTextEntities(Result$Source);
 }
 
 DefaultProperties

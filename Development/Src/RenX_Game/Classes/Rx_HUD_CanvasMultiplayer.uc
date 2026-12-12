@@ -567,7 +567,7 @@ function bool HandleKey(name Key)
 	}
 	if(bFilters)
 	{
-		if(!FieldKey(Key) && (Key=='Escape' || Key=='Tab' || Key=='F'))
+		if(!FieldKey(Key) && (Key=='Escape' || Key=='Tab' || Key=='F' || Key=='XboxTypeS_Y'))
 			bFilters=false;
 		return true;
 	}
@@ -582,10 +582,10 @@ function bool HandleKey(name Key)
 		case 'Home': SelectServer(0); break;
 		case 'End': SelectServer(VisibleServers.Length-1); break;
 		case 'Enter': Join(); break;
-		case 'F': ToggleFavourite(ServerIndex); break;
+		case 'XboxTypeS_X': case 'F': ToggleFavourite(ServerIndex); break;
 		case 'F5': Refresh(); break;
 		case 'I': Connection.Open("",false); break;
-		case 'H': ToggleHost(); break;
+		case 'XboxTypeS_Start': case 'H': ToggleHost(); break;
 		case 'XboxTypeS_Y': case 'SpaceBar': bFilters=true; break;
 	}
 	return true;
@@ -633,7 +633,7 @@ function bool Click(int MX, int MY)
 			Rebuild();
 			break;
 		case 'ServerScroll':
-			First = Clamp(int((PointerY-300)/268*(VisibleServers.Length-PageRows)),0,Max(0,VisibleServers.Length-PageRows));
+			First = ScrollPosition(Action,VisibleServers.Length,PageRows);
 			break;
 		case 'Server':
 			SelectServer(I);

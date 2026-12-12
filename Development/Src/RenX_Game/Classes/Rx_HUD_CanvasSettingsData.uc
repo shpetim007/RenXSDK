@@ -242,7 +242,7 @@ function string Describe(int ID, int Value)
 	if(ID>=CS_MAX)
 	{
 		if(Value>=0 && Value<PC.RadioCommandsText.Length)
-			return PC.RadioCommandsText[Value];
+			return Repl(class'Rx_HUD_CanvasMain'.static.StripMarkup(PC.RadioCommandsText[Value]),"{CONTEXT}","[target]");
 		return "None";
 	}
 	switch(ID)

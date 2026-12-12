@@ -17,7 +17,7 @@ struct CanvasField
 
 var array<CanvasField> Fields;
 var int FocusID, PopupID, PopupRow, PopupTop, PopupRows, DragID;
-var bool bUsingKeys;
+var bool bRightColumn;
 
 function BeginView()
 {
@@ -46,7 +46,9 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 	local string Caption;
 	local Color C;
 	local bool bHot;
-	local float BoxX, BoxW, Fraction, TextH;
+	local float BoxX, BoxW, Fraction, TextH, Side, BarW;
+	local rotator Down;
+	local Texture2D Arrow;
 
 	BoxX = X+W*Ratio;
 	BoxW = W*(1-Ratio);
@@ -66,7 +68,7 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 		bHot = Region('Field',ID,X,Y,W,H);
 	}
 	C = bDisabled ? DisabledInk : Ink;
-	if(!bDisabled && (FocusID==ID || (bHot && PopupID<0)))
+	if(!bDisabled && ((!bRightColumn && FocusID==ID) || (bHot && PopupID<0)))
 	{
 		Rect(X,Y,W,H,Highlight);
 		C = Bright;
@@ -74,29 +76,52 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 	Label(Title,X+5,Y+(H-TextH)*0.5,W*Ratio-11,TextH,C);
 	if(Kind==CFK_Check)
 	{
-		Rect(BoxX+BoxW-30,Y+3,24,H-6,Backdrop);
-		Rect(BoxX+BoxW-29,Y+4,22,H-8,Border);
-		Rect(BoxX+BoxW-27,Y+6,18,H-12,Backdrop);
+		Side = FMin(23,H-6);
+		BoxX += BoxW-Side-5;
+		Y += (H-Side)*0.5;
+		Rect(BoxX-1,Y-1,Side+2,Side+2,Border);
+		Picture(Texture2D'RenXResources.DropDownBG_Button_Up',BoxX,Y,Side,Side);
 		if(Value!=0)
-			Label("X",BoxX+BoxW-28,Y+1,20,H-2,C,1);
+			Label("X",BoxX,Y-1,Side,Side+2,C,1);
 		return;
 	}
+
 	Caption = Describe(ID,Value);
-	Rect(BoxX,Y+2,BoxW,H-4,Backdrop);
 	if(Kind==CFK_Range)
 	{
 		Fraction = FClamp(float(Value-Minimum)/Max(1,Maximum-Minimum),0,1);
-		Rect(BoxX,Y+H-5,BoxW,2,Border);
-		Rect(BoxX,Y+H-6,BoxW*Fraction,3,Ink);
-		Rect(BoxX+(BoxW-5)*Fraction,Y+H-11,5,10,C);
-		Label(Caption,BoxX+4,Y+1,BoxW-8,H-8,C,1);
+		BarW = FMax(24,FMin(BoxW-54,W*0.34));
+		if(!bDisabled)
+			Fields[Fields.Length-1].Width = BarW;
+		Rect(BoxX,Y+H*0.5-4,BarW,8,Border);
+		Rect(BoxX+1,Y+H*0.5-3,BarW-2,6,Backdrop);
+		Rect(BoxX+1,Y+H*0.5-2,(BarW-2)*Fraction,4,Ink);
+		Rect(BoxX+(BarW-6)*Fraction,Y+H*0.5-8,6,16,C);
+		Label(Caption,BoxX+BarW+4,Y+(H-TextH)*0.5,BoxW-BarW-8,TextH,C,2,0.90);
+		return;
 	}
-	else
+
+	Side = FMin(H-5,28);
+	BoxW -= 5;
+	Y += (H-Side)*0.5;
+	Rect(BoxX-1,Y-1,BoxW+2,Side+2,Border);
+	Picture(bDisabled ? Texture2D'RenXResources.DropDownBG_Disabled' : Texture2D'RenXResources.DropDownBG_up',
+		BoxX,Y,BoxW,Side);
+	if(Kind==CFK_Step)
 	{
-		Label(Caption,BoxX+21,Y+(H-TextH)*0.5,BoxW-42,TextH,C,1);
-		Label("<",BoxX+2,Y+1,17,H-2,C,1);
-		Label(">",BoxX+BoxW-19,Y+1,17,H-2,C,1);
+		Label(Caption,BoxX+21,Y+(Side-TextH)*0.5,BoxW-42,TextH,C,1);
+		Label("<",BoxX+2,Y,17,Side,C,1);
+		Label(">",BoxX+BoxW-19,Y,17,Side,C,1);
+		return;
 	}
+
+	Label(Caption,BoxX+5,Y+(Side-TextH)*0.5,BoxW-Side-11,TextH,C);
+	Rect(BoxX+BoxW-Side-1,Y,1,Side,Border);
+	Canvas.SetDrawColor(C.R,C.G,C.B,C.A);
+	Canvas.SetPos(LeftEdge+(BoxX+BoxW-Side*0.714)*Unit,TopEdge+(Y+Side*0.215)*Unit);
+	Down.Yaw = 16384;
+	Arrow = Texture2D'RenXResources.RenXPlayButtonIcon_up_Image';
+	Canvas.DrawRotatedTile(Arrow,Down,Side*0.428*Unit,Side*0.57*Unit,0,0,Arrow.SizeX,Arrow.SizeY);
 }
 
 function RenderPopup()
@@ -126,11 +151,13 @@ function RenderPopup()
 	for(I=0; I<PopupRows; ++I)
 	{
 		Value = I+PopupTop+Cell.Minimum;
-		if(Region('Option',Value,X,Y+I*29,W,29) || PopupRow==Value)
+		if(Region('Option',Value,X,Y+I*29,W-10,29) || PopupRow==Value)
 			Rect(X,Y+I*29,W-10,28,Highlight);
 		Label(Describe(PopupID,Value),X+9,Y+I*29+3,W-24,23,Value==Cell.Value ? Bright : Ink);
 	}
 	ScrollBar(X+W-9,Y,PopupRows*29,Cell.Maximum-Cell.Minimum+1,PopupRows,PopupTop);
+	if(Cell.Maximum-Cell.Minimum+1>PopupRows)
+		Region('PopupScroll',0,X+W-10,Y,12,PopupRows*29);
 }
 
 function ShiftField(CanvasField Cell, int Delta)
@@ -178,9 +205,19 @@ function bool FieldClick(name Action, int Index)
 {
 	local int N;
 	local CanvasField Cell;
-	bUsingKeys = false;
 	if(PopupID>=0)
 	{
+		if(Action=='PopupScroll')
+		{
+			N = Fields.Find('ID',PopupID);
+			if(N>=0)
+			{
+				Cell = Fields[N];
+				PopupTop = ScrollPosition(Action,Cell.Maximum-Cell.Minimum+1,PopupRows);
+				PopupRow = Clamp(PopupRow,Cell.Minimum+PopupTop,Cell.Minimum+PopupTop+PopupRows-1);
+			}
+			return true;
+		}
 		if(Action=='Option')
 			Change(PopupID,Index);
 		Dismiss();
@@ -193,15 +230,17 @@ function bool FieldClick(name Action, int Index)
 		return false;
 	Cell = Fields[N];
 	FocusID = Cell.ID;
-	if(Cell.Kind==CFK_Range && PointerX>=Cell.X)
+	if(Cell.Kind==CFK_Range)
 	{
+		if(PointerX<Cell.X || PointerX>Cell.X+Cell.Width)
+			return true;
 		DragID = Cell.ID;
 		bPointerDown = true;
 		Drag();
 	}
-	else if(Cell.Kind!=CFK_Check && PointerX>=Cell.X && PointerX<Cell.X+19)
+	else if(Cell.Kind==CFK_Step && PointerX>=Cell.X && PointerX<Cell.X+19)
 		ShiftField(Cell,-1);
-	else if(Cell.Kind!=CFK_Check && PointerX>=Cell.X+Cell.Width-19)
+	else if(Cell.Kind==CFK_Step && PointerX>=Cell.X+Cell.Width-19)
 		ShiftField(Cell,1);
 	else
 		SelectField(Cell);
@@ -214,7 +253,6 @@ function bool FieldKey(name Key)
 	local CanvasField Cell;
 	if(Fields.Length==0)
 		return false;
-	bUsingKeys = true;
 	N = Max(0,Fields.Find('ID',FocusID));
 	Cell = Fields[N];
 	Direction = (Key=='Up' || Key=='Left' || Key=='MouseScrollUp' || Key=='PageUp') ? -1 : 1;
@@ -222,6 +260,8 @@ function bool FieldKey(name Key)
 	{
 		if(Key=='Escape' || Key=='RightMouseButton')
 			Dismiss();
+		else if(Key=='Home' || Key=='End')
+			PopupRow = Key=='Home' ? Cell.Minimum : Cell.Maximum;
 		else if(Key=='Enter' || Key=='SpaceBar')
 		{
 			Change(PopupID,PopupRow);

@@ -390,7 +390,7 @@ function bool Click(int MX, int MY)
 	{
 		case 'Tab': SwitchTab(Index); break;
 		case 'Map': SelectMap(Index); break;
-		case 'ListScroll': First=int((PointerY-289)/275*(Maps.Length-MapRows)); break;
+		case 'ListScroll': First=ScrollPosition(Action,Maps.Length,MapRows); break;
 		case 'Back': return false;
 		case 'Launch': Launch(); break;
 	}

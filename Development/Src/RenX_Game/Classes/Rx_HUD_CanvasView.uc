@@ -10,6 +10,7 @@ struct CanvasControl
 	var name Action;
 	var int Index;
 	var float X, Y, W, H;
+	var bool bButton;
 };
 
 var array<CanvasControl> Controls;
@@ -17,6 +18,7 @@ var float Unit, LeftEdge, TopEdge, PointerX, PointerY, FontHeight;
 var Font MenuFont;
 var FontRenderInfo TextStyle;
 var Texture2D CursorArt, NormalArt, ActiveArt, DisabledArt;
+var UISoundTheme ClickTheme;
 var Color Ink, Dim, Bright, SelectedInk, DisabledInk, Border, Backdrop, Highlight;
 var bool bHasStyle, bPointerDown;
 var Rx_Controller PC;
@@ -78,10 +80,11 @@ function bool Inside(float X, float Y, float W, float H)
 	return PointerX >= X && PointerX < X+W && PointerY >= Y && PointerY < Y+H;
 }
 
-function bool Region(name Action, int Index, float X, float Y, float W, float H)
+function bool Region(name Action, int Index, float X, float Y, float W, float H, optional bool bButton)
 {
 	local CanvasControl Item;
 	Item.Action = Action;
+	Item.bButton = bButton;
 	Item.Index = Index;
 	Item.X = X;
 	Item.Y = Y;
@@ -100,6 +103,8 @@ function bool Pick(int MX, int MY, out name Action, out int Index)
 	{
 		if(Inside(Controls[I].X, Controls[I].Y, Controls[I].W, Controls[I].H))
 		{
+			if(Controls[I].bButton && ClickTheme!=None && PC!=None)
+				ClickTheme.ProcessSoundEvent('buttonClick',PC);
 			Action = Controls[I].Action;
 			Index = Controls[I].Index;
 			return true;
@@ -126,7 +131,14 @@ function Rect(float X, float Y, float W, float H, Color C)
 
 function Panel(float X, float Y, float W, float H, optional bool bPlain)
 {
-	Rect(X,Y,W,H,Backdrop);
+	if(!bPlain && W>=340 && H>=150)
+	{
+		Rect(X-4,Y-4,W+8,H+8,MakeColor(96,177,208,32));
+		Rect(X,Y,W,H,MakeColor(0,6,14,131));
+		Picture(Texture2D'RenXResources.ViewStackBG_4Image',X,Y,W,H);
+	}
+	else
+		Rect(X,Y,W,H,Backdrop);
 	if(!bPlain)
 	{
 		Rect(X,Y,W,1,Border);
@@ -155,19 +167,19 @@ function Picture(Texture T, float X, float Y, float W, float H, optional bool bF
 }
 
 // X and Y specify the cell, not the baseline. Fit long names within it.
-function Label(coerce string Text, float X, float Y, float W, float H, Color C, optional byte Alignment)
+function Label(coerce string Text, float X, float Y, float W, float H, Color C, optional byte Alignment, optional float WidthScale=1.0)
 {
 	local float XL, YL, Scale, FitScale;
 	if(Text == "" || W <= 0 || H <= 0)
 		return;
 	Canvas.Font = MenuFont;
 	Scale = H*Unit/FMax(FontHeight,1);
-	Canvas.TextSize(Text, XL, YL, Scale, Scale);
+	Canvas.TextSize(Text, XL, YL, Scale*WidthScale, Scale);
 	FitScale = FMin(1.0, W*Unit/FMax(1,XL));
 	if(FitScale < 0.7 && Len(Text)>6)
 	{
 		Text = Left(Text, Max(2, int(Len(Text)*FitScale/0.85)-2))$"...";
-		Canvas.TextSize(Text,XL,YL,Scale,Scale);
+		Canvas.TextSize(Text,XL,YL,Scale*WidthScale,Scale);
 		FitScale = FMin(1.0,W*Unit/FMax(1,XL));
 	}
 	XL *= FitScale;
@@ -178,7 +190,7 @@ function Label(coerce string Text, float X, float Y, float W, float H, Color C, 
 		X += W*Unit-XL;
 	Canvas.SetDrawColor(C.R,C.G,C.B,C.A);
 	Canvas.SetPos(Round(X),Round(TopEdge+Y*Unit));
-	Canvas.DrawText(Text,false,Scale*FitScale,Scale,TextStyle);
+	Canvas.DrawText(Text,false,Scale*FitScale*WidthScale,Scale,TextStyle);
 }
 
 function int Wrap(string Text, float W, float H, out array<string> Lines, optional int MaxLines=16)
@@ -235,12 +247,15 @@ function Button(name Action, int Index, string Title, float X, float Y, float W,
 {
 	local bool bHover;
 	local Color TextColor;
-	bHover = !bDisabled && Region(Action,Index,X,Y,W,H);
+	bHover = !bDisabled && Region(Action,Index,X,Y,W,H,true);
 	TextColor = bDisabled ? DisabledInk : ((bSelected || bHover) ? SelectedInk : Ink);
 	Picture(bDisabled ? DisabledArt : ((bSelected || bHover) ? ActiveArt : NormalArt), X,Y,W,H);
-	Rect(X,Y+2,2,H-4,bDisabled ? DisabledInk : Ink);
-	Rect(X+W-2,Y+2,2,H-4,bDisabled ? DisabledInk : Ink);
-	Label(Title,X+6,Y+H*0.08,W-12,H*(bSmall ? 0.73 : 0.82),TextColor,1);
+	Rect(X-0.5,Y+H*0.1,3.0,H*0.8,Ink);
+	Rect(X+W-2.5,Y+H*0.1,3.0,H*0.8,Ink);
+	if(bSmall)
+		Label(Title,X+6,Y+H*0.08,W-12,H*0.73,TextColor,1);
+	else
+		Label(Title,X+6,Y+H*0.03,W-12,H*0.94,TextColor,1,0.76);
 }
 
 // A modal replaces the hit list, including controls underneath the cover.
@@ -272,15 +287,30 @@ function ScrollBar(float X, float Y, float H, int Count, int PageSize, int First
 {
 	local float ThumbH;
 	Rect(X,Y,9,H,Backdrop);
+	Rect(X,Y,1,H,Border);
+	Rect(X+8,Y,1,H,Border);
 	if(Count <= PageSize || Count == 0)
 		return;
 	ThumbH = FMax(12,H*PageSize/Count);
 	Rect(X+2,Y+(H-ThumbH)*First/FMax(1,Count-PageSize),5,ThumbH,Ink);
 }
 
+// Center the thumb on a track click, including the first and last pages.
+function int ScrollPosition(name Action, int Count, int PageSize)
+{
+	local int I;
+	local float ThumbH;
+
+	I = Controls.Find('Action',Action);
+	if(I<0 || Count<=PageSize || Controls[I].H<=0)
+		return 0;
+	ThumbH = FMax(12,Controls[I].H*PageSize/Count);
+	return Round((Count-PageSize)*FClamp((PointerY-Controls[I].Y-ThumbH*0.5)/FMax(1,Controls[I].H-ThumbH),0,1));
+}
+
 function DrawCursor()
 {
-	Picture(CursorArt,PointerX-4,PointerY-3,27,36,true);
+	Picture(CursorArt,PointerX-20,PointerY-16,63,63);
 }
 
 static function name MenuKey(name Key)
@@ -365,7 +395,8 @@ static function int ScrollTo(int Current, int FocusIndex, int Count, int PageSiz
 defaultproperties
 {
 	MenuFont=Font'RX_HUD_Canvas.pt_menu.ArenaCondensedBoldDFA'
-	CursorArt=Texture2D'RenXResources.Cursor'
+	ClickTheme=UISoundTheme'RenXFrontEnd.Sounds.SoundTheme'
+	CursorArt=Texture2D'RenXFrontEnd.Cursor'
 	NormalArt=Texture2D'RenXResources.BG_Up'
 	ActiveArt=Texture2D'RenXResources.BG_Selected'
 	DisabledArt=Texture2D'RenXResources.BG_Disabled'

@@ -1,12 +1,18 @@
 /** The Tab, pause and post-match screens all use the same live team rows. */
 class Rx_HUD_CanvasScoreboard extends Rx_HUD_CanvasView;
 
+struct RosterTotals
+{
+	var int Score, Kills, Deaths, Vehicles;
+	var string Commander;
+};
+
 var Rx_HUD_CanvasMain Main;
 var Rx_GRI GRI;
 var Rx_HUD_CanvasChat Chat;
 var int Offset[2], Capacity, TeamSize[2], FirstMap, MapFocus, ChosenMap, MapCount;
 var bool bResults, bInPause;
-var Texture2D TeamLogo[2];
+var Texture2D TeamLogo[2], CommanderArt[2];
 
 function string Clock(int Seconds)
 {
@@ -33,7 +39,9 @@ function Render(bool bPause)
 	local string Server, Title;
 	local float TeamY, TeamH, Margin, Scale, SafeX, SafeY;
 	local Color C;
-	local int I;
+	local int I, TeamIndex;
+	local Rx_PRI PRI;
+	local RosterTotals Totals[2];
 
 	Main = RenxHud.CanvasMain;
 	GRI = Rx_GRI(RenxHud.WorldInfo.GRI);
@@ -87,8 +95,28 @@ function Render(bool bPause)
 
 	Margin = bResults ? 196 : 119;
 	Capacity = Max(1, int((TeamH-100)/17.0));
+	// Count both teams before drawing either side so ranks line up across
+	// unequal teams. Totals always include rows outside the current page.
+	TeamSize[0] = 0;
+	TeamSize[1] = 0;
+	for(I=0; I<Main.CachedSortedPlayers.Length; ++I)
+	{
+		PRI = Rx_PRI(Main.CachedSortedPlayers[I]);
+		if(PRI==None)
+			continue;
+		TeamIndex = PRI.GetTeamNum();
+		if(TeamIndex<0 || TeamIndex>1)
+			continue;
+		++TeamSize[TeamIndex];
+		if(PRI.bIsCommander)
+			Totals[TeamIndex].Commander = PRI.GetHumanReadableName();
+		Totals[TeamIndex].Score += PRI.GetRenScore();
+		Totals[TeamIndex].Kills += PRI.GetRenKills();
+		Totals[TeamIndex].Deaths += PRI.Deaths;
+		Totals[TeamIndex].Vehicles += PRI.GetVehicleKills();
+	}
 	for(I=0; I<2; ++I)
-		DrawTeam(I, I==0 ? Margin : 690.0,TeamY,676-Margin,TeamH);
+		DrawTeam(I, I==0 ? Margin : 690.0,TeamY,676-Margin,TeamH,Totals[I]);
 
 	if(bResults)
 	{
@@ -109,40 +137,32 @@ function Render(bool bPause)
 	}
 }
 
-function DrawTeam(int TeamIndex, float X, float Y, float W, float H)
+function DrawTeam(int TeamIndex, float X, float Y, float W, float H, RosterTotals Totals)
 {
-	local int I, PlayerCount, Row, Score, Kills, Deaths, Vehicles, RankIndex;
+	local int I, PlayerCount, Row, RankIndex;
 	local float TextH, RowY, RowH;
 	local Rx_PRI PRI;
 	local Color C, RowC;
-	local string Commander, NameText, TeamName;
+	local string NameText, TeamName;
 	local bool bLocal;
 
 	C = TeamIndex == TEAM_GDI ? Main.GDIColor : Main.NodColor;
 	TeamName = TeamIndex == TEAM_GDI ? "GDI" : "NOD";
-	for(I=0; I<Main.CachedSortedPlayers.Length; ++I)
-	{
-		PRI = Rx_PRI(Main.CachedSortedPlayers[I]);
-		if(PRI == None || PRI.GetTeamNum() != TeamIndex)
-			continue;
-		++PlayerCount;
-		if(PRI.bIsCommander)
-			Commander = PRI.GetHumanReadableName();
-		Score += PRI.GetRenScore();
-		Kills += PRI.GetRenKills();
-		Deaths += PRI.Deaths;
-		Vehicles += PRI.GetVehicleKills();
-	}
-	TeamSize[TeamIndex] = PlayerCount;
+	PlayerCount = TeamSize[TeamIndex];
 	Offset[TeamIndex] = Clamp(Offset[TeamIndex],0,Max(0,PlayerCount-Capacity));
-	RowH = FMin(25,(H-100)/Max(1,Min(Capacity,PlayerCount)));
+	RowH = FMin(25,(H-100)/Max(1,Min(Capacity,Max(TeamSize[0],TeamSize[1]))));
 	TextH = RowH-1;
 	Panel(X,Y,W,H);
-	Rect(X,Y,W,3,C);
+	Picture(Texture2D'RenXScoreboard.RenXScoreboard_IE6',X+1,Y+1,W-2,40);
+	Rect(X,Y,W,2,C);
 	Label(TeamName,X+10,Y+5,W*0.2,35,C);
 	Label(PlayerCount$" PLAYERS",X+W*0.25,Y+9,W*0.5,24,Ink,1);
 	Label(Main.GetTeamScore(GRI,TeamIndex),X+W*0.68,Y+5,W*0.30,35,C,2);
 	Rect(X+1,Y+42,W-2,24,Highlight);
+	GridLine(X+W*0.515,Y+42,H-72);
+	GridLine(X+W*0.646,Y+42,H-72);
+	GridLine(X+W*0.805,Y+42,H-72);
+	GridLine(X+W*0.887,Y+42,H-72);
 	Label("#",X+4,Y+43,22,20,Ink,1);
 	Label("PLAYER",X+50,Y+43,W*0.37,20,Ink);
 	if(!bResults)
@@ -170,54 +190,64 @@ function DrawTeam(int TeamIndex, float X, float Y, float W, float H)
 		NameText = (PRI.bIsCommander ? "[C] " : (PRI.bIsAFK ? "[AFK] " : "")) $ PRI.GetHumanReadableName();
 		Label(NameText,X+51,RowY,W*(bResults ? 0.51 : 0.35)-55,TextH,RowC);
 		if(!bResults)
-			Label((TeamIndex==PC.GetTeamNum() || PC.PlayerReplicationInfo.bOnlySpectator) ?
+			Label((TeamIndex==PC.GetTeamNum() || (PC.PlayerReplicationInfo!=None && PC.PlayerReplicationInfo.bOnlySpectator)) ?
 				Main.GetScoreboardRole(PRI) : "-",X+W*0.353,RowY+1,W*0.165,TextH*0.89,Dim);
 		Columns(X,RowY,W,TextH,string(PRI.GetRenScore()),string(PRI.GetRenKills()),string(PRI.Deaths),
 			string(PRI.GetVehicleKills()),PRI.bBot ? "-" : string(PRI.Ping*4),RowC);
 		++Row;
 	}
 	if(TeamSize[TeamIndex]>Capacity)
+	{
 		ScrollBar(X+W-10,Y+68,H-99,TeamSize[TeamIndex],Capacity,Offset[TeamIndex]);
+		if(bResults || bInPause)
+			Region(TeamIndex==0 ? 'TeamScrollGDI' : 'TeamScrollNod',TeamIndex,X+W-13,Y+68,14,H-99);
+	}
 
 	Rect(X+1,Y+H-30,W-2,29,Highlight);
 	Label("TOTAL",X+10,Y+H-27,87,22,Ink);
 	if(TeamSize[TeamIndex]>Capacity)
 		Label((Offset[TeamIndex]+1)$"-"$(Offset[TeamIndex]+Row)$" / "$TeamSize[TeamIndex],
 			X+90,Y+H-27,W*0.28,22,Dim);
-	Columns(X,Y+H-27,W,22,string(Score),string(Kills),string(Deaths),string(Vehicles),"",C);
+	Columns(X,Y+H-27,W,22,string(Totals.Score),string(Totals.Kills),string(Totals.Deaths),string(Totals.Vehicles),"",C);
 
 	if(bResults)
-		DrawAwards(TeamIndex,TeamIndex == 0 ? 31 : 1181,Y,154,Commander,C);
+		DrawAwards(TeamIndex,TeamIndex == 0 ? 31 : 1181,Y,154,Totals.Commander,C);
 	if(TeamIndex == 0)
 		DrawBase(TeamIndex,Main.CachedGDIBuildings,C);
 	else
 		DrawBase(TeamIndex,Main.CachedNodBuildings,C);
 }
 
+function GridLine(float X, float Y, float H)
+{
+	Rect(X,Y,1,H,MakeColor(67,149,197,110));
+}
+
 function Columns(float X, float Y, float W, float H, string Score, string Kills, string Deaths,
 	string Vehicles, string Ping, Color C)
 {
 	Label(Score,X+W*0.525,Y,W*0.116,H,C,2);
-	Label(Kills,X+W*0.65,Y,W*0.071,H,C,2);
-	Label(Deaths,X+W*0.73,Y,W*0.071,H,C,2);
+	Label(Kills,X+W*0.65,Y,W*0.071,H,MakeColor(98,245,136,255),2);
+	Label(Deaths,X+W*0.73,Y,W*0.071,H,MakeColor(255,94,98,255),2);
 	Label(Vehicles,X+W*0.81,Y,W*0.072,H,C,2);
-	Label(Ping,X+W*0.89,Y,W*0.084,H,C,2);
+	Label(Ping,X+W*0.89,Y,W*0.08,H,Dim,2);
 }
 
 function DrawAwards(int TeamIndex, float X, float Y, float W, string Commander, Color C)
 {
-	Award(X,Y,W,"COMMANDER",Commander,C);
-	Award(X,Y+54,W,"MVP",GRI.MVP[TeamIndex],C);
-	Award(X,Y+108,W,"BEST OFFENCE",GRI.BestOP[TeamIndex],C);
-	Award(X,Y+162,W,"BEST DEFENCE",GRI.BestDP[TeamIndex],C);
-	Award(X,Y+216,W,"BEST SUPPORT",GRI.BestSP[TeamIndex],C);
+	Award(X,Y,W,"COMMANDER",Commander,C,CommanderArt[TeamIndex]);
+	Award(X,Y+54,W,"MVP",GRI.MVP[TeamIndex],C,Texture2D'RenXScoreboard.RenXScoreboard_IEE');
+	Award(X,Y+108,W,"BEST OFFENCE",GRI.BestOP[TeamIndex],C,Texture2D'RenXScoreboard.RenXScoreboard_IED');
+	Award(X,Y+162,W,"BEST DEFENCE",GRI.BestDP[TeamIndex],C,Texture2D'RenXScoreboard.RenXScoreboard_IEB');
+	Award(X,Y+216,W,"BEST SUPPORT",GRI.BestSP[TeamIndex],C,Texture2D'RenXScoreboard.RenXScoreboard_IEC');
 }
 
-function Award(float X, float Y, float W, string Title, string Person, Color C)
+function Award(float X, float Y, float W, string Title, string Person, Color C, Texture2D Art)
 {
-	Panel(X,Y,W,50);
-	Label(Title,X+5,Y+3,W-10,18,Dim,1);
-	Label(Person == "" ? "-" : class'Rx_HUD_CanvasMain'.static.StripMarkup(Person),X+6,Y+21,W-12,24,C,1);
+	Picture(Texture2D'RenXScoreboard.RenXScoreboard_IE7',X,Y,W,50);
+	Picture(Art,X-2,Y-1,W+4,50);
+	Label(Title,X+23,Y+3,W-46,18,Ink,1,0.81);
+	Label(Person == "" ? "-" : class'Rx_HUD_CanvasMain'.static.StripMarkup(Person),X+24,Y+21,W-48,24,C,1);
 }
 
 function DrawBase(int TeamIndex, array<Rx_Building> Buildings, Color C)
@@ -262,11 +292,17 @@ function DrawMapVote(float X, float Y, float W, float H)
 	local string Heading, NextTitle;
 	local bool bOpen, bHover;
 	Panel(X,Y,W,H);
+	// Only the map strings and counts replicate. The server can fill all
+	// nine slots while a client's local MapVotesSize still defaults to eight.
 	MapCount = 0;
-	while(MapCount < Min(ArrayCount(GRI.MapVoteList),GRI.MapVotesSize) && GRI.MapVoteList[MapCount] != "")
-		++MapCount;
-	Leader = GRI.GetMapVote();
+	Leader = -1;
 	NextTitle = GRI.NextMap;
+	while(NextTitle=="" && MapCount<ArrayCount(GRI.MapVoteList) && GRI.MapVoteList[MapCount]!="")
+	{
+		if(GRI.MapVotes[MapCount]>0 && (Leader<0 || GRI.MapVotes[MapCount]>GRI.MapVotes[Leader]))
+			Leader = MapCount;
+		++MapCount;
+	}
 	if(NextTitle == "" && Leader >= 0 && Leader < MapCount)
 		NextTitle = GRI.MapVoteList[Leader];
 	Seconds = FCeil(GRI.RenEndTime-PC.WorldInfo.RealTimeSeconds);
@@ -292,7 +328,11 @@ function DrawMapVote(float X, float Y, float W, float H)
 		Label((Index == ChosenMap ? "> " : "")$MapTitle(GRI.MapVoteList[Index]),
 			X+59,Y+59+I*27,W-82,22,Index == ChosenMap ? Main.HealthColor : Ink);
 	}
-	ScrollBar(X+W-13,Y+58,162,MapCount,6,FirstMap);
+	if(MapCount>6)
+	{
+		ScrollBar(X+W-13,Y+58,162,MapCount,6,FirstMap);
+		Region('MapScroll',0,X+W-17,Y+58,17,162);
+	}
 }
 
 function bool CanVote()
@@ -317,6 +357,11 @@ function bool HandleKey(name Key)
 	{
 		if(Chat.bEditing || Key == 'Enter' || (PointerX<851 && PointerY>=515 && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
 			return Chat.HandleKey(Key);
+		if(Key=='Home' || Key=='End')
+		{
+			MapFocus = Key=='Home' ? 0 : Max(0,MapCount-1);
+			return true;
+		}
 		if(Key=='Up' || Key=='Down' || (PointerY>=515 && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
 		{
 			MapFocus = Clamp(MapFocus+((Key=='Up' || Key=='MouseScrollUp') ? -1 : 1),0,Max(0,MapCount-1));
@@ -344,10 +389,21 @@ function bool Click(int MX, int MY)
 {
 	local name Action;
 	local int Index;
-	if(bResults && Pick(MX,MY,Action,Index) && Action == 'MapVote')
+	if(Pick(MX,MY,Action,Index))
 	{
-		Vote(Index);
-		return true;
+		switch(Action)
+		{
+			case 'TeamScrollGDI': case 'TeamScrollNod':
+				Offset[Index] = ScrollPosition(Action,TeamSize[Index],Capacity);
+				return true;
+			case 'MapScroll':
+				FirstMap = ScrollPosition(Action,MapCount,6);
+				MapFocus = Clamp(MapFocus,FirstMap,FirstMap+5);
+				return true;
+			case 'MapVote':
+				Vote(Index);
+				return true;
+		}
 	}
 	return bResults && Chat != None && Chat.Click(MX,MY);
 }
@@ -356,5 +412,7 @@ defaultproperties
 {
 	TeamLogo(0)=Texture2D'RenXScoreboard.T_BGLogo_GDI'
 	TeamLogo(1)=Texture2D'RenXScoreboard.T_BGLogo_Nod'
+	CommanderArt(0)=Texture2D'RenXScoreboard.RenXScoreboard_IEA'
+	CommanderArt(1)=Texture2D'RenXScoreboard.RenXScoreboard_I100'
 	ChosenMap=-1
 }

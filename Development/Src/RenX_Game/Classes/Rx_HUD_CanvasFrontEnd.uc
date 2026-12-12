@@ -167,9 +167,9 @@ function Draw()
 	Nav(FEP_Settings,"SETTINGS",956,155);
 	Nav(FEP_Extras,"EXTRAS",1112,134);
 	Nav(FEP_Exit,"EXIT",1247,98);
-	Label("|  "$Game.GameVersion$"  |",24,702,492,24,Ink);
+	Label("|  "$Game.GameVersion$"  |",24,702,492,25,Ink,0,0.76);
 	if(PC.PlayerReplicationInfo!=None)
-		Label("|  LOGGED IN: "$Caps(PC.PlayerReplicationInfo.PlayerName)$"  |",782,702,555,24,Ink,2);
+		Label("|  LOGGED IN: "$Caps(PC.PlayerReplicationInfo.PlayerName)$"  |",782,702,555,25,Ink,2,0.76);
 	switch(Page)
 	{
 		case FEP_Skirmish:
@@ -191,7 +191,7 @@ function Draw()
 		default:
 			Subtitle = "WELCOME TO RENEGADE X";
 	}
-	Label(Subtitle,620,85,725,23,Ink,2);
+	Label(Subtitle,620,85,725,25,Ink,2,0.76);
 	switch(Prompt)
 	{
 		case 'Exit': Dialog("EXIT GAME","Quit Renegade X and return to the desktop?", "EXIT","CANCEL",bConfirm); break;
@@ -385,7 +385,7 @@ function checkForLeftClick(int MouseX, int MouseY)
 		case 'Back': SelectPage(FEP_Home); return;
 		case 'Web': class'Engine'.static.LaunchURL("https://totemarts.games/"); return;
 		case 'Scroll':
-			CreditOffset = int((PointerY-212)/390*(class'Rx_GFxFrontEnd_Extras'.default.CreditContent.Length-CreditRows));
+			CreditOffset = ScrollPosition(Action,class'Rx_GFxFrontEnd_Extras'.default.CreditContent.Length,CreditRows);
 			return;
 	}
 	if(Page==FEP_Skirmish && Skirmish!=None && !Skirmish.Click(MouseX,MouseY))

@@ -124,6 +124,8 @@ function HandleChar(string Ch)
 
 function bool HandleKey(name Key)
 {
+	if(Key=='XboxTypeS_Y')
+		Key = 'Tab';
 	if(bConfirming)
 	{
 		if(Key=='Enter' && bConfirm)

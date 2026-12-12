@@ -6,7 +6,7 @@ const PageSize=12;
 
 var array<KeyBind> Draft;
 var int First, Choice, Slot, Count;
-var bool bCapturing, bChanged, bAccept;
+var bool bCapturing, bChanged, bAccept, bFocused;
 var name Conflict;
 var string Message;
 
@@ -91,7 +91,7 @@ function Render()
 	{
 		Row = First+I;
 		Y = 235+I*28;
-		if(Row==Choice || Region('Row',Row,624,Y,238,28))
+		if(Region('Row',Row,624,Y,238,28) || (bFocused && Row==Choice))
 			Rect(624,Y,610,27,Highlight);
 		Label(ActionTitle(Row),633,Y+2,226,22,Ink);
 		for(Column=0; Column<2; ++Column)
@@ -99,14 +99,14 @@ function Render()
 			X = 871+Column*179;
 			Index = FindBind(Row,Column);
 			Caption = Index<0 ? "-" : string(Draft[Index].Name);
-			if(Region('Key',Row*2+Column,X,Y,176,27) || (Row==Choice && Column==Slot))
+			if(Region('Key',Row*2+Column,X,Y,176,27) || (bFocused && Row==Choice && Column==Slot))
 				Rect(X,Y,176,26,Highlight);
-			Label(Caption,X+4,Y+3,168,21,(Row==Choice && Column==Slot) ? Bright : Ink,1);
+			Label(Caption,X+4,Y+3,168,21,(bFocused && Row==Choice && Column==Slot) ? Bright : Ink,1);
 		}
 	}
 	ScrollBar(1238,235,PageSize*28,Count,PageSize,First);
 	Region('Scroll',0,1231,235,23,PageSize*28);
-	Label(Message=="" ? "Enter to rebind. Delete to clear. Escape to return." : Message,625,582,615,22,Dim);
+	Label(Message=="" ? "Enter / A to rebind. Delete / X to clear. Esc / B to return." : Message,625,582,615,22,Dim);
 	if(bCapturing)
 		Dialog("BIND KEY","Press a key for "$ActionTitle(Choice)$". Escape cancels.", "CANCEL");
 	else if(Conflict!='None')
@@ -234,7 +234,7 @@ function bool HandleKey(name Key)
 		case 'End': SelectKey(Count-1,Slot); break;
 		case 'Left': case 'Right': SelectKey(Choice,1-Slot); break;
 		case 'Enter': bCapturing=true; break;
-		case 'BackSpace': case 'Delete': ClearBind(); break;
+		case 'XboxTypeS_X': case 'BackSpace': case 'Delete': ClearBind(); break;
 		default: return false;
 	}
 	return true;
@@ -258,7 +258,10 @@ function bool Click(int MX, int MY)
 	}
 	switch(Action)
 	{
-		case 'Scroll': First=Clamp(int((PointerY-235)/(PageSize*28)*(Count-PageSize)),0,Max(0,Count-PageSize)); break;
+		case 'Scroll':
+			First = ScrollPosition('Scroll',Count,PageSize);
+			SelectKey(Clamp(Choice,First,First+PageSize-1),Slot);
+			break;
 		case 'Row': SelectKey(Index,Slot); break;
 		case 'Key': SelectKey(Index/2,Index%2); bCapturing=true; break;
 		default: return false;

@@ -540,16 +540,9 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 	}
 	else if (MsgType == 'CTEXT')
 	{
-		if(CanvasMain != None)
-		{
-			fMsg = CleanHTMLMessage(Msg);
-			MessageType = 6;
-		}
-		else
-		{
-			fMsg = Msg;
-			MessageType = 4;
-		}
+		// SetFlashText has already escaped the body and added its colour span.
+		fMsg = Msg;
+		MessageType = CanvasMain != None ? 6 : 4;
 	}
 	else if (MsgType == 'AdminMsg' || MsgType == 'PM_AdminMsg') {
 		MessageType = 5;
@@ -1257,22 +1250,20 @@ event PostRender()
 	UpdateHudCompoenents(RenderDelta,self);
 
 	
-	if(isInPt && PTMovieCanvas != none){
+	// A closed Canvas terminal may still be cached when the player switches back to GFx.
+	if(PTMovieCanvas != None && PTMovieCanvas.bEnabled)
+	{
 		PTMovieCanvas.Draw();
-		RxCursor.Draw();
+		if(RxCursor != None)
+			RxCursor.Draw();
 		return;
 	}
-	
-
-	if (Rx_Controller(PlayerOwner) != None && PTMovie != none && PTMovie.bMovieIsOpen && (Rx_Controller(PlayerOwner).bIsInPurchaseTerminal || Rx_Controller(PlayerOwner).bIsInPurchaseTerminalVehicleSection)) {
+	if(isInPt && PTMovie != None && PTMovie.bMovieIsOpen)
+	{
 		PTMovie.TickHUD();
 		return;
 	}
-	if (Rx_Controller(PlayerOwner) != None && PTMovieCanvas != none && PTMovieCanvas.bEnabled && (Rx_Controller(PlayerOwner).bIsInPurchaseTerminal || Rx_Controller(PlayerOwner).bIsInPurchaseTerminalVehicleSection)) {		PTMovie.TickHUD();
-		if(PTMovieCanvas != none) PTMovieCanvas.Draw();
-		if(RxCursor != none) RxCursor.Draw();
-		return;
-	}
+
 	UpdateScreenCentreActor();
 
 	if(DrawCanvasPause() || !bShowHUD)

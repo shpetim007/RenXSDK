@@ -2,7 +2,7 @@
 class Rx_HUD_CanvasSettings extends Rx_HUD_CanvasSettingsData;
 
 var int TabIndex, VideoPage, RadioPage, FirstTrack;
-var bool bDiscard, bAccept, bRightColumn;
+var bool bDiscard, bAccept;
 
 function Update(float DeltaTime, Rx_HUD HUD)
 {
@@ -173,7 +173,7 @@ function Audio()
 		Row = I+FirstTrack;
 		Y = 239+28*I;
 		bActive = Region('Track',Row,690,Y,479,27);
-		if(bActive || Track==Row)
+		if(bActive || (bRightColumn && Track==Row))
 			Rect(690,Y,524,27,Highlight);
 		Label(Row+1,696,Y+1,32,23,Dim,2);
 		Label(Music.JukeBoxList[Row].TrackName,745,Y+1,417,23,Track==Row ? Bright : Ink);
@@ -202,7 +202,7 @@ function InputOptions()
 	Option(CS_ADS,"Toggle aim",6.5);
 	Option(CS_Crouch,"Toggle crouch",7.5);
 	Option(CS_Sprint,"Toggle sprint",8.5);
-	Label("Page Down to edit bindings. Page Up to return.",147,582,447,22,Dim);
+	Label("PgDn / RB to edit bindings. Esc / B to return.",147,582,447,22,Dim);
 }
 
 function InterfaceOptions()
@@ -263,14 +263,24 @@ function Render()
 	bDirty = Dirty();
 	Hint = StatusText;
 	if(Hint=="")
-		Hint = bDirty ? "Unsaved changes. F10 to apply." : "Tab to switch panels. Escape to go back.";
+	{
+		if(bDirty)
+			Hint = "Unsaved changes. F10 / Start to apply. Tab / Y to switch panels.";
+		else if(TabIndex==1 && Tracks.Length>0)
+			Hint = bRightColumn ? "Enter / A to play. Space / X to include. Esc / B to return." : "PgDn / RB for jukebox. Tab / Y to switch panels.";
+		else
+			Hint = "Tab / Y to switch panels. Esc / B to go back.";
+	}
 	Rect(124,612,1118,1,Border);
 	Label(Hint,140,624,625,23,Dim);
 	Button('Defaults',0,"DEFAULTS",775,620,149,33);
 	Button('Back',0,"BACK",942,620,150,33);
 	Button('Apply',0,"APPLY",1093,620,150,33,false,!bDirty);
 	if(TabIndex==2)
+	{
+		Keys.bFocused = bRightColumn;
 		Keys.Render();
+	}
 	RenderPopup();
 	if(bTesting)
 		Dialog("KEEP DISPLAY SETTINGS?","Restoring your previous display in "$
@@ -357,6 +367,10 @@ function bool HandleKey(name Key)
 		return Key!='Escape';
 	if(BindingDialog())
 		return Keys.HandleKey(Key);
+	if(Key=='XboxTypeS_Y')
+		Key = 'Tab';
+	else if(Key=='XboxTypeS_Start')
+		Key = 'F10';
 	if(bTesting || bDiscard)
 	{
 		if(Key=='Escape' || Key=='RightMouseButton')
@@ -387,26 +401,29 @@ function bool HandleKey(name Key)
 		Apply();
 	else if((TabIndex==0 || TabIndex==3) && (Key=='PageDown' || Key=='PageUp'))
 		CyclePage(Key=='PageDown' ? 1 : -1);
-	else if(TabIndex==2 && (Key=='PageUp' || Key=='PageDown'))
-		bRightColumn = Key=='PageDown';
+	else if((TabIndex==2 || (TabIndex==1 && Tracks.Length>0)) && !bRightColumn && Key=='PageDown')
+		bRightColumn = true;
+	else if(bRightColumn && Key=='PageUp' && ((TabIndex==2 && Keys.Choice==0) || (TabIndex==1 && Track==0)))
+		bRightColumn = false;
 	else if(TabIndex==2 && (bRightColumn || (PointerX>=620 && (Key=='MouseScrollUp' || Key=='MouseScrollDown'))))
 	{
 		bRightColumn = true;
 		Keys.HandleKey(Key);
 	}
-	else if(TabIndex==1 && (Key=='PageDown' || Key=='PageUp'))
-		bRightColumn = Key=='PageDown';
-	else if(TabIndex==1 && (bRightColumn || (PointerX>=680 && (Key=='MouseScrollUp' || Key=='MouseScrollDown'))))
+	else if(TabIndex==1 && Tracks.Length>0 &&
+		(bRightColumn || (PointerX>=680 && (Key=='MouseScrollUp' || Key=='MouseScrollDown'))))
 	{
 		bRightColumn = true;
 		switch(Key)
 		{
 			case 'Up': case 'MouseScrollUp': SelectTrack(Track-1); break;
 			case 'Down': case 'MouseScrollDown': SelectTrack(Track+1); break;
+			case 'PageUp': SelectTrack(Track-11); break;
+			case 'PageDown': SelectTrack(Track+11); break;
 			case 'Home': SelectTrack(0); break;
 			case 'End': SelectTrack(Tracks.Length-1); break;
 			case 'Enter': Playback('Play'); break;
-			case 'SpaceBar': if(Tracks.Length>0) Tracks[Track] = !Tracks[Track]; break;
+			case 'XboxTypeS_X': case 'SpaceBar': if(Tracks.Length>0) Tracks[Track] = !Tracks[Track]; break;
 			case 'Left': Playback('MusicPrev'); break;
 			case 'Right': Playback('MusicNext'); break;
 		}
@@ -452,11 +469,17 @@ function bool Click(int MX, int MY)
 		case 'Back': return !CloseRequested();
 		case 'Preview': PC.PreviewKillSound(Draft[CS_Kill]); break;
 		case 'Include':
+			SelectTrack(Index);
+			bRightColumn = true;
 			Tracks[Index] = !Tracks[Index];
 			StatusText = "";
 			break;
 		case 'Track': SelectTrack(Index); bRightColumn = true; break;
-		case 'Scroll': FirstTrack = int((PointerY-239)/308*Max(0,Tracks.Length-11)); break;
+		case 'Scroll':
+			FirstTrack = ScrollPosition('Scroll',Tracks.Length,11);
+			SelectTrack(Clamp(Track,FirstTrack,FirstTrack+10));
+			bRightColumn = true;
+			break;
 		case 'MusicPrev': case 'Play': case 'Stop': case 'MusicNext': case 'Shuffle':
 			Playback(Action);
 			break;

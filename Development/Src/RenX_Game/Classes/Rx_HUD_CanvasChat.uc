@@ -127,6 +127,8 @@ function Render(float X, float Y, float W, float H, bool bResults)
 			Label(Item < 0 ? "Host" : People[Item].PlayerName,PeopleLeft+12,RowY,193,22,Ink);
 		}
 		ScrollBar(PeopleLeft+216,Y+52,H-64,People.Length+1,PlayerRows,PlayerOffset);
+		if(People.Length+1>PlayerRows)
+			Region('PeopleScroll',0,PeopleLeft+212,Y+52,17,H-64);
 		W -= 235;
 		Y += 49;
 	}
@@ -282,7 +284,7 @@ function bool HandleKey(name Key)
 function bool Click(int MX, int MY)
 {
 	local name Action;
-	local int Index, I;
+	local int Index;
 	if(!Pick(MX,MY,Action,Index))
 		return false;
 	switch(Action)
@@ -294,11 +296,8 @@ function bool Click(int MX, int MY)
 			else if(Index<People.Length && People[Index]!=None)
 				SetChannel(2,People[Index].PlayerID);
 			break;
-		case 'History':
-			I = Controls.Find('Action','History');
-			if(I>=0)
-				ScrollBack = int((Rows.Length-ViewRows)*(1-(PointerY-Controls[I].Y)/Controls[I].H));
-			break;
+		case 'PeopleScroll': PlayerOffset=ScrollPosition(Action,People.Length+1,PlayerRows); break;
+		case 'History': ScrollBack=Max(0,Rows.Length-ViewRows-ScrollPosition(Action,Rows.Length,ViewRows)); break;
 		case 'Latest': ScrollBack=0; break;
 		case 'Edit': bEditing=PC.WorldInfo.NetMode!=NM_Standalone; break;
 		case 'Send': Send(); break;

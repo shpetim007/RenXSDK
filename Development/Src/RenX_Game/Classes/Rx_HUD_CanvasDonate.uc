@@ -250,7 +250,7 @@ function bool Click(int MX, int MY)
 	{
 		case 'Recipient': RecipientID=Index; ActionIndex=0; break;
 		case 'Amount': Caret=Len(Amount); break;
-		case 'Roster': First=int((PointerY-176)/433*(Recipients.Length-VisiblePlayers)); break;
+		case 'Roster': First=ScrollPosition(Action,Recipients.Length,VisiblePlayers); break;
 		case 'Give': Transfer(Index); break;
 		case 'Accept': Transfer(2,true); break;
 		case 'Cancel': ConfirmAmount=0; break;
