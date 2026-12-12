@@ -85,7 +85,7 @@ function int FindBind(int Row, int Column)
 	return Slots[Row*2+Column];
 }
 
-function string CaptionFor(name Key)
+static function string CaptionFor(name Key)
 {
 	switch(Key)
 	{

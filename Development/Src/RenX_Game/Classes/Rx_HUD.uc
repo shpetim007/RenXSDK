@@ -1348,24 +1348,27 @@ function RenderHUDLayers()
 	else if(bShowAIFireline) // don't render if ShowAllAI is active
 		DrawAIFirelineOverlays();
 
-	ForEach WorldInfo.AllActors(class'Rx_RangeDummy_NoArmour', Dummy)
+	if(CanvasMain==None && PlayerOwner.Pawn!=None && LocalPlayer(PlayerOwner.Player)!=None)
 	{
-		if (Dummy.DPS == 0) continue;
+		ForEach WorldInfo.AllActors(class'Rx_RangeDummy_NoArmour', Dummy)
+		{
+			if (Dummy.DPS == 0) continue;
 
-		LP = LocalPlayer(PlayerOwner.Player);
-		Canvas.SetDrawColor(255,255,255,200);
-		Canvas.Font = Font'RenxHud.Font.AgentConDB';
-	
-		// Convert self and enemy world location to screen-space 2d coordinates
-		EnemyScreenPos = LP.Project(Dummy.Location);
-	
-		Canvas.SetPos(EnemyScreenPos.X * Canvas.SizeX, EnemyScreenPos.Y * Canvas.SizeY);
-	
-		bIsInFrontOfMe = class'Rx_Utils'.static.OrientationOfLocAndRotToBLocation(Dummy.Location, PlayerOwner.Rotation, PlayerOwner.Pawn.Location) < -0.5;
-	
-		if (!bIsInFrontOfMe) continue;
-		
-		Canvas.DrawText("Peak DPS:"@Dummy.PeakDPS$"\nDPS:"@Dummy.DPS$"\nTotal Dmg:"@Dummy.TotalDamageTaken$"\nTotal Hits:"@Dummy.TotalHitsTaken,,0.7,0.7);
+			LP = LocalPlayer(PlayerOwner.Player);
+			Canvas.SetDrawColor(255,255,255,200);
+			Canvas.Font = Font'RenxHud.Font.AgentConDB';
+
+			// Convert self and enemy world location to screen-space 2d coordinates
+			EnemyScreenPos = LP.Project(Dummy.Location);
+
+			Canvas.SetPos(EnemyScreenPos.X * Canvas.SizeX, EnemyScreenPos.Y * Canvas.SizeY);
+
+			bIsInFrontOfMe = class'Rx_Utils'.static.OrientationOfLocAndRotToBLocation(Dummy.Location, PlayerOwner.Rotation, PlayerOwner.Pawn.Location) < -0.5;
+
+			if (!bIsInFrontOfMe) continue;
+
+			Canvas.DrawText("Peak DPS:"@Dummy.PeakDPS$"\nDPS:"@Dummy.DPS$"\nTotal Dmg:"@Dummy.TotalDamageTaken$"\nTotal Hits:"@Dummy.TotalHitsTaken,,0.7,0.7);
+		}
 	}
 
 	if(CanvasPrompt != None)

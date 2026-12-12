@@ -32,7 +32,9 @@ var array<CanvasHUDMessage> Messages;
 var array<MenuOption> MenuOptions;
 var array<string> HelpLines;
 
-var string GameplayTip;
+var string GameplayTip, InteractionTip;
+var Pawn InteractionPawn;
+var float NextInteractionCheck;
 var string SubtitleText;
 var string VoteText;
 var string LoadingText;
@@ -350,7 +352,11 @@ function Draw()
 		Respawn.bWasOpen = false;
 	DrawSpectatorInfo();
 	if(!bShowSideMenu && !bShowHelp)
+	{
 		DrawMessages();
+		if(RenxHud.TargetingBox!=None && RenxHud.DrawTargetBox)
+			DrawTrainingReadout(Rx_RangeDummy_NoArmour(RenxHud.TargetingBox.TargetedActor));
+	}
 	DrawVote();
 	DrawTipsAndSubtitles();
 	DrawSideMenu();
@@ -1320,7 +1326,7 @@ function DrawPawnInfo()
 	}
 	DrawVital(X+8*S,Y+56*S,W-16*S,Health,MaxHealth,Vehicle!=None ? "VEHICLE" : "HEALTH",true);
 	if(MaxArmor>0)
-		DrawVital(X+8*S,Y+102*S,W-16*S,Armor,MaxArmor,Vehicle!=None ? "PILOT" : "ARMOR",false);
+		DrawVital(X+8*S,Y+102*S,W-16*S,Armor,MaxArmor,Vehicle!=None ? "PILOT" : ArmorLabel(Infantry),false);
 	if(PRI != None)
 	{
 		if(PRI.isSpotted())
@@ -1439,6 +1445,22 @@ function Color HintColor(LinearColor Tint)
 {
 	return MakeColor(byte(255*FClamp(Tint.R,0,1)),byte(255*FClamp(Tint.G,0,1)),
 		byte(255*FClamp(Tint.B,0,1)),byte(255*FClamp(Tint.A,0,1)));
+}
+
+function string ArmorLabel(Rx_Pawn P)
+{
+	local class<Rx_FamilyInfo> Family;
+	if(P!=None)
+		Family = class<Rx_FamilyInfo>(P.CurrCharClassInfo);
+	if(Family==None)
+		return "ARMOR";
+	switch(Family.default.armor_type)
+	{
+		case A_Kevlar: return "KEVLAR";
+		case A_Flak: return "FLAK";
+		case A_Lazarus: return "LAZARUS";
+	}
+	return "LIGHT";
 }
 
 function DrawVital(float X, float Y, float W, int Value, int Total, string Caption, bool bHealth)
@@ -1647,10 +1669,9 @@ function DrawAbilityStatus(Rx_Pawn Infantry, float X, float Y, float W)
 	local Rx_InventoryManager IM;
 	local Rx_Weapon HeldWeapon;
 	local Rx_WeaponAbility Ability;
-	local UDKPlayerInput InputDevice;
 	local float S, Progress, Duration, Remaining;
 	local Color TeamColor, IconColor;
-	local string Key, Status;
+	local string Status;
 	local bool bReady;
 
 	IM = Rx_InventoryManager(Infantry.InvManager);
@@ -1679,13 +1700,7 @@ function DrawAbilityStatus(Rx_Pawn Infantry, float X, float Y, float W)
 	if(!bReady && Remaining>0)
 		Status = FCeil(Remaining)$"s";
 	else if(bReady && Infantry==RenxHud.PlayerOwner.Pawn)
-	{
-		InputDevice = UDKPlayerInput(RenxHud.PlayerOwner.PlayerInput);
-		if(InputDevice!=None)
-			Key = InputDevice.GetUDKBindNameFromCommand(Ability.AssignedSlot==0 ? "GBA_ToggleAbility" : "GBA_ToggleAltAbility");
-		if(Key!="" && !(Key ~= "None"))
-			Status = "["$Caps(Key)$"]";
-	}
+		Status = BoundKey(Ability.AssignedSlot==0 ? "GBA_ToggleAbility" : "GBA_ToggleAltAbility");
 	S = GetScale();
 	X += W-222*S;
 	Y -= 45*S;
@@ -1708,7 +1723,7 @@ function DrawVehicleStatus(Rx_Vehicle Vehicle, float X, float Y, float W)
 {
 	local int i, Occupied;
 	local float S, Stamina;
-	local string SeatText, LockText;
+	local string SeatText, LockText, Key;
 
 	SeatText="";
 	for(i=0;i<Vehicle.Seats.Length;++i)
@@ -1721,7 +1736,16 @@ function DrawVehicleStatus(Rx_Vehicle Vehicle, float X, float Y, float W)
 	S=GetScale();
 	LockText=Vehicle.bDriverLocked ? "LOCKED" : "OPEN";
 	if(Vehicle.BoundPRI!=None)
-		LockText@="BOUND "$Vehicle.BoundPRI.GetHumanReadableName();
+	{
+		if(Vehicle.BoundPRI==RenxHud.PlayerOwner.PlayerReplicationInfo)
+		{
+			Key = BoundKey("GBA_ToggleVehicleLocking");
+			if(Key!="")
+				LockText = (Vehicle.bDriverLocked ? "UNLOCK " : "LOCK ")$Key;
+		}
+		else
+			LockText @= "BOUND "$Vehicle.BoundPRI.GetHumanReadableName();
+	}
 	if(Vehicle.bEMPd)
 		LockText @= "EMP";
 	DrawTextAt("SEATS "$Occupied$"/"$Vehicle.Seats.Length$"  "$LockText,
@@ -1762,17 +1786,42 @@ function string VetRankStateName(int Rank)
 	return Result;
 }
 
+// Keep the vote above chat and between host messages and personal rank.
+// Use the same geometry for the upper-left text column and the vote card.
+function float VoteWidth()
+{
+	return FMin(Canvas.SizeX*0.45,570*GetScale());
+}
+
+function float VoteScale()
+{
+	return FMin(GetScale(),Canvas.SizeX/1050.0);
+}
+
+function float MessageScale()
+{
+	local float S, MS, Available;
+	S = GetScale();
+	MS = FMin(S*LayoutMessageScale,Canvas.SizeY/600.0);
+	if(MapRenderer!=None && MapRenderer.MinimapSize>0)
+	{
+		Available = MapRenderer.MinimapY-(116+LayoutVerticalSafeZone+LayoutVerticalOffset)*S;
+		MS = FMin(MS,FMax(0.34,Available/312.0));
+		if(VoteText!="")
+			MS = FMin(MS,FMax(0.34,(Available-65*VoteScale())/260.0));
+	}
+	return MS;
+}
+
 function DrawMessages()
 {
 	local int I, HostRows, EVARows, ChatRows, KillRows, LinesDrawn;
-	local float S, MS, MessageX, HostY, EVAY, ChatY, KillY, MaxMessageWidth;
+	local float S, MS, MessageX, HostY, EVAY, ChatY, KillY, MaxMessageWidth, HostWidth;
 	local Color C;
 
 	S=GetScale();
 	// Fit all four feeds above the resource rows, even at large UI scales.
-	MS=FMin(S*LayoutMessageScale,Canvas.SizeY/600.0);
-	if(MapRenderer!=None && MapRenderer.MinimapSize>0)
-		MS=FMin(MS,FMax(0.34,(MapRenderer.MinimapY-(116+LayoutVerticalSafeZone+LayoutVerticalOffset)*S)/312.0));
+	MS = MessageScale();
 	HostRows=0;
 	EVARows=0;
 	ChatRows=0;
@@ -1780,7 +1829,13 @@ function DrawMessages()
 	MessageX=(14+LayoutHorizontalSafeZone+LayoutHorizontalOffset)*S;
 	MaxMessageWidth=Canvas.SizeX-MessageX-(14+LayoutHorizontalSafeZone)*S;
 	HostY=(8+LayoutVerticalSafeZone+LayoutVerticalOffset)*S;
+	HostWidth = FMin(Canvas.SizeX*0.62,MaxMessageWidth);
 	EVAY=HostY+3*17*MS+6*MS;
+	if(VoteText!="")
+	{
+		HostWidth = FMax(1,(Canvas.SizeX-VoteWidth())*0.5-(20+LayoutHorizontalSafeZone)*S);
+		EVAY = FMax(EVAY,HostY+65*VoteScale());
+	}
 	ChatY=EVAY+2*17*MS+7*MS;
 	KillY=ChatY+7*17*MS+8*MS;
 	for(I=Messages.Length-1;I>=0;--I)
@@ -1792,7 +1847,7 @@ function DrawMessages()
 			if(HostRows<3)
 			{
 				LinesDrawn=DrawRichTextMessage(I,MessageX,HostY+HostRows*17*MS,
-					FMin(Canvas.SizeX*0.62,MaxMessageWidth),C,Messages[I].Channel==5 ? 0.56*MS : 0.48*MS,
+					HostWidth,C,Messages[I].Channel==5 ? 0.56*MS : 0.48*MS,
 					3-HostRows);
 				HostRows+=LinesDrawn;
 			}
@@ -1835,9 +1890,7 @@ function int DrawRichTextMessage(int MessageIndex, float X, float Y, float MaxWi
 	MaxLines=Max(1,MaxLines);
 	if(MessageIndex<0 || MessageIndex>=Messages.Length)
 		return 0;
-	S = FMin(GetScale()*LayoutMessageScale,Canvas.SizeY/600.0);
-	if(MapRenderer!=None && MapRenderer.MinimapSize>0)
-		S = FMin(S,FMax(0.34,(MapRenderer.MinimapY-(116+LayoutVerticalSafeZone+LayoutVerticalOffset)*GetScale())/312.0));
+	S = MessageScale();
 	Canvas.Font = HUDFont;
 	CursorX=X;
 	LineCount=0;
@@ -2004,10 +2057,10 @@ function DrawVote()
 	if(VoteText == "")
 		return;
 
-	S = GetScale();
-	W = FMin(Canvas.SizeX*0.68, 570*S);
-	X = (Canvas.SizeX-W)*0.5+LayoutHorizontalOffset*S;
-	Y = (61+LayoutVerticalSafeZone+LayoutVerticalOffset)*S;
+	S = VoteScale();
+	W = VoteWidth();
+	X = (Canvas.SizeX-W)*0.5+LayoutHorizontalOffset*GetScale();
+	Y = (8+LayoutVerticalSafeZone+LayoutVerticalOffset)*GetScale();
 	DrawPanel(X, Y, W, 61*S, PanelColor);
 	TeamColor=RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
 	DrawAccent(X,Y,W,3*S,TeamColor);
@@ -2030,6 +2083,101 @@ function DrawVote()
 	DrawBar(X+W*0.5+1*S,Y+55*S,(W-16*S)*0.5,3*S,VoteNo,TotalVotes,NodColor);
 }
 
+// The training level can have several active dummies at the same screen
+// position. Show the readout for the one selected by the existing reticle.
+function DrawTrainingReadout(Rx_RangeDummy_NoArmour Dummy)
+{
+	local float X, Y, S, W;
+	if(Dummy==None || Dummy.DPS<=0 || Dummy.bDeleteMe || RenxHud.PlayerOwner.Pawn==None)
+		return;
+	S = FMin(GetScale(),Canvas.SizeX/1000.0);
+	W = 174*S;
+	X = Canvas.SizeX*0.66;
+	Y = Canvas.SizeY*0.42;
+	DrawPanel(X,Y,W,85*S,PanelColor);
+	DrawAccent(X,Y,W,2*S,NeutralColor);
+	DrawTextAt("DPS  "$Round(Dummy.DPS),X+8*S,Y+6*S,ColorWhite,0.5*S,0,W-16*S);
+	DrawTextAt("PEAK  "$Round(Dummy.PeakDPS),X+8*S,Y+25*S,ColorWhite,0.5*S,0,W-16*S);
+	DrawTextAt("TOTAL  "$Round(Dummy.TotalDamageTaken),X+8*S,Y+44*S,ColorWhite,0.5*S,0,W-16*S);
+	DrawTextAt("HITS  "$Dummy.TotalHitsTaken,X+8*S,Y+63*S,ColorWhite,0.5*S,0,W-16*S);
+}
+
+function string BoundKey(string Command)
+{
+	local UDKPlayerInput InputDevice;
+	local string Key;
+	InputDevice = UDKPlayerInput(RenxHud.PlayerOwner.PlayerInput);
+	if(InputDevice!=None)
+		Key = InputDevice.GetUDKBindNameFromCommand(Command);
+	if(Key=="" || Key ~= "None")
+		return "";
+	return "["$Caps(class'Rx_HUD_CanvasBindings'.static.CaptionFor(name(Key)))$"]";
+}
+
+// Match the stock HUD's polling interval. The targeting component already
+// draws its own interaction prompt for the actor under the crosshair.
+function string ReadInteractionTip(Rx_Controller PC)
+{
+	local RxIfc_HasTooltip Source;
+	local Actor Target, TouchingActor;
+	local Rx_Vehicle Nearby;
+	local bool bLabelled;
+	local string Text, Key;
+
+	if(PC==None || PC.Pawn==None || PC.Pawn.Health<=0 || PC.bIsInPurchaseTerminal)
+		return "";
+	if(PC.bDisplayingAirdropReadyMsg)
+		return "Vehicle Airdrop Available";
+	if(Rx_Pawn(PC.Pawn)==None)
+		return "";
+	if(RenxHud.ShowBasicTips && Rx_Pawn(PC.Pawn).CanParachute())
+	{
+		Key = BoundKey("GBA_Jump");
+		if(Key!="")
+			return "Press "$Key$" to open parachute";
+	}
+	if(RenxHud.TargetingBox!=None && RenxHud.TargetingBox.TargetedActor!=None)
+	{
+		Target = Actor(RenxHud.TargetingBox.TargetedActor);
+		bLabelled = RenxHud.DrawTargetBox && RenxHud.ShowInteractMessage && RenxHud.TargetingBox.CanInteract();
+		Source = RxIfc_HasTooltip(Target);
+		if(Source!=None && !Source.TipsRequireTouch() && (!Source.IsBasicTips() || (RenxHud.ShowBasicTips && !bLabelled)))
+		{
+			Text = Source.GetTooltip(PC);
+			if(Text!="")
+				return StripMarkup(Text);
+		}
+	}
+	if(PC.bCanAccessPT)
+	{
+		foreach PC.Pawn.Touching(TouchingActor)
+		{
+			if(bLabelled && Target==TouchingActor)
+				continue;
+			Source = RxIfc_HasTooltip(TouchingActor);
+			if(Source!=None && (RenxHud.ShowBasicTips || !Source.IsBasicTips()))
+			{
+				Text = Source.GetTooltip(PC);
+				if(Text!="")
+					return StripMarkup(Text);
+			}
+		}
+	}
+	if(!RenxHud.ShowBasicTips)
+		return "";
+	Nearby = PC.GetVehicleToDrive(false);
+	if(Nearby==None || (bLabelled && Target==Nearby) || RxIfc_Harvester(Nearby)!=None ||
+		Rx_Defence(Nearby)!=None || (Nearby.bDriving && Rx_VehRolloutController(Nearby.Controller)==None &&
+		(Rx_Vehicle_Air(Nearby)==None || !Rx_Vehicle_Air(Nearby).AnySeatAvailable())))
+		return "";
+	if(Nearby.bIsInverted && Nearby.bMustBeUpright)
+		return Caps(Nearby.GetHumanReadableName())$" is overturned";
+	Key = BoundKey("GBA_Use");
+	if(Key!="")
+		return "Press "$Key$" to enter "$Caps(Nearby.GetHumanReadableName());
+	return "";
+}
+
 function DrawTipsAndSubtitles()
 {
 	local float S;
@@ -2040,7 +2188,20 @@ function DrawTipsAndSubtitles()
 			Canvas.SizeY*0.72+LayoutVerticalOffset*S, ColorWhite, 0.6*S, 1);
 	// Startup RPCs can arrive late or miss the final stage on a client.
 	if(!RenxHud.PlayerOwner.IsInState('PlayerWaiting') && !RenxHud.PlayerOwner.IsInState('Dead'))
+	{
 		GameplayTip = "";
+		if(InteractionPawn!=RenxHud.PlayerOwner.Pawn || RenxHud.WorldInfo.TimeSeconds>=NextInteractionCheck)
+		{
+			InteractionPawn = RenxHud.PlayerOwner.Pawn;
+			InteractionTip = ReadInteractionTip(Rx_Controller(RenxHud.PlayerOwner));
+			NextInteractionCheck = RenxHud.WorldInfo.TimeSeconds+0.15;
+		}
+		if(InteractionTip!="" && !bShowLoading && !bShowSideMenu && !bShowHelp &&
+			RenxHud.CanvasPrompt==None && RenxHud.CanvasNotice==None)
+			DrawTextAt(InteractionTip,Canvas.SizeX*0.5+LayoutHorizontalOffset*S,
+				Canvas.SizeY*0.65+LayoutVerticalOffset*S,NeutralColor,0.55*S,1,Canvas.SizeX*0.60);
+		return;
+	}
 	if(GameplayTip != "" && RenxHud.PlayerOwner.PlayerReplicationInfo!=None &&
 		!RenxHud.PlayerOwner.PlayerReplicationInfo.bOnlySpectator)
 		DrawTextAt(GameplayTip, Canvas.SizeX*0.5+LayoutHorizontalOffset*S,
