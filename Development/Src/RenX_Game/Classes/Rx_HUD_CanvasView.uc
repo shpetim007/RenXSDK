@@ -260,19 +260,25 @@ function Button(name Action, int Index, string Title, float X, float Y, float W,
 
 // A modal replaces the hit list, including controls underneath the cover.
 function Dialog(string Title, string Body, string Accept, optional string Cancel,
-	optional bool bConfirm, optional string Field, optional bool bInput)
+	optional bool bConfirm, optional string Field, optional bool bInput, optional float Progress=-1.0)
 {
 	Controls.Length = 0;
 	Cover(MakeColor(2,7,13,184));
 	Panel(389,250,588,268);
 	Rect(391,252,584,50,Highlight);
 	Label(Title,406,257,554,39,Bright,1);
-	Paragraph(Body,417,320,532,bInput ? 54 : 109,26,Ink);
+	Paragraph(Body,417,320,532,bInput ? 54 : (Progress>=0 ? 78 : 109),26,Ink);
 	if(bInput)
 	{
 		Rect(417,384,532,40,Highlight);
 		Label(Field,426,388,515,30,Bright);
 		Region('DialogField',0,417,384,532,40);
+	}
+	else if(Progress>=0)
+	{
+		Rect(417,410,532,13,Border);
+		Rect(418,411,530,11,Backdrop);
+		Rect(419,412,528*FMin(Progress,1),9,Bright);
 	}
 	if(Cancel == "")
 		Button('Accept',0,Accept,578,453,210,42,true);

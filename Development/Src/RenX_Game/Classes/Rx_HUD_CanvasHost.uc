@@ -2,10 +2,10 @@
 class Rx_HUD_CanvasHost extends Rx_HUD_CanvasForm;
 
 var array<Rx_UIDataProvider_MapInfo> Maps;
-var int MapIndex, PlayerLimit, Minutes, Credits, Caret;
+var int MapIndex, PlayerLimit, Minutes, Credits, Caret, TeamPreference;
 var string Password, Problem;
 var Texture2D Preview;
-var bool bReady, bEditing, bConfirming, bConfirm;
+var bool bReady, bEditing, bConfirming, bConfirm, bBalanceJoins;
 
 function Update(float DeltaTime, Rx_HUD HUD)
 {
@@ -16,6 +16,7 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	foreach Rx_Game(PC.WorldInfo.Game).MapDataProviderList(Item)
 		if(Item!=None && Item.MapName!="")
 			Maps.AddItem(Item);
+	bBalanceJoins = class'Rx_Game'.default.bPlayersBalanceTeams;
 	bReady = true;
 	if(Maps.Length>0)
 		Change(0,0);
@@ -39,6 +40,8 @@ function string Describe(int ID, int Value)
 		return (Value*5)$" min";
 	if(ID==3)
 		return "$"$(Value*50);
+	if(ID==4)
+		return Value==0 ? "Automatic" : (Value==1 ? "GDI" : "Nod");
 	return string(Value);
 }
 
@@ -53,6 +56,8 @@ function Change(int ID, int Value)
 		case 1: PlayerLimit = Value; break;
 		case 2: Minutes = Value*5; break;
 		case 3: Credits = Value*50; break;
+		case 4: TeamPreference = Value; break;
+		case 5: bBalanceJoins = Value!=0; break;
 	}
 }
 
@@ -75,12 +80,14 @@ function Render()
 		Region('Password',0,418,492,330,38);
 		Label((Password=="" && !bEditing) ? "Optional" : EditLine(Password,bEditing ? Caret : -1,24,true),
 			429,497,306,27,Ink);
+		Field(4,"Preferred team",TeamPreference,0,2,CFK_List,232,541,516,41,0.36);
+		Field(5,"Balance teams on join",int(bBalanceJoins),0,1,CFK_Check,791,541,402,41,0.85);
 		Picture(Preview,791,272,402,201);
 		Label(PC.WorldInfo.GRI.ServerName,791,489,402,28,Ink,1);
-		Label("Team rules and port use the server configuration.",791,527,402,21,Dim,1);
+		Label("Name and port use the server configuration.",791,518,402,20,Dim,1);
 		Drag();
 	}
-	Hint = Problem=="" ? "This PC hosts the match until you leave. F10 to start." : Problem;
+	Hint = Problem=="" ? "Tab edits the password. F10 starts the match." : Problem;
 	Label(Hint,233,602,684,25,Ink);
 	Button('Back',0,"BACK",954,611,135,40);
 	Button('Start',0,"START",1091,611,135,40,false,Maps.Length==0);
@@ -107,7 +114,8 @@ function Launch()
 {
 	local string URL;
 	URL = Maps[MapIndex].MapName$"?Listen?bIsLanMatch=true?MaxPlayers="$PlayerLimit$
-		"?TimeLimit="$Minutes$"?StartingCredits="$Credits;
+		"?TimeLimit="$Minutes$"?StartingCredits="$Credits$"?BalanceTeams="$string(bBalanceJoins)$
+		"?Team="$(TeamPreference==0 ? 255 : TeamPreference-1);
 	if(Password!="")
 		URL $= "?GamePassword="$Password;
 	CloseHost();

@@ -8,7 +8,7 @@ enum EFrontEndPage
 
 var EFrontEndPage Page, AfterSettings;
 var int Highlighted, CreditOffset;
-var float StartedAt;
+var float StartedAt, DownloadFraction;
 var Texture2D Logo;
 var Rx_Game Game;
 var Rx_HUD_CanvasSettings SettingsMenu;
@@ -133,6 +133,29 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	}
 }
 
+// UDK localizes the surrounding size and completion text. Parse only the
+// number before the percent sign and preserve the full message for the user.
+static function float ReadPercent(string Body)
+{
+	local int I, End;
+	local string Ch, Value;
+	End = InStr(Body,"%",true);
+	if(End<1)
+		return -1;
+	while(End>0 && Mid(Body,End-1,1)==" ")
+		--End;
+	for(I=End-1; I>=0; --I)
+	{
+		Ch = Mid(Body,I,1);
+		if(InStr("0123456789.,",Ch)<0)
+			break;
+	}
+	if(I+1>=End)
+		return -1;
+	Value = Repl(Mid(Body,I+1,End-I-1),",",".");
+	return FClamp(float(Value)*0.01,0,1);
+}
+
 function SetProgress(EProgressMessageType MessageType, string Title, string Body)
 {
 	if(MessageType==PMT_Clear || Title=="Success")
@@ -145,6 +168,7 @@ function SetProgress(EProgressMessageType MessageType, string Title, string Body
 		Prompt = 'Download';
 		AlertTitle = Title=="" ? "DOWNLOADING" : Title;
 		AlertText = Body;
+		DownloadFraction = ReadPercent(Body);
 	}
 }
 
@@ -195,7 +219,7 @@ function Draw()
 	switch(Prompt)
 	{
 		case 'Exit': Dialog("EXIT GAME","Quit Renegade X and return to the desktop?", "EXIT","CANCEL",bConfirm); break;
-		case 'Download': Dialog(AlertTitle,AlertText,"CANCEL"); break;
+		case 'Download': Dialog(AlertTitle,AlertText,"CANCEL","",true,"",false,DownloadFraction); break;
 		case 'Alert': Dialog(AlertTitle,AlertText,"OK"); break;
 	}
 	DrawCursor();

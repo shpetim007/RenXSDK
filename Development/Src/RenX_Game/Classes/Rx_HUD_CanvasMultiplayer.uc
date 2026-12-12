@@ -319,8 +319,8 @@ function string Status()
 	if(bPending)
 		return "Retrieving servers...";
 	if(VisibleServers.Length>0)
-		return VisibleServers.Length$" servers    /    Double-click to join. F marks a favourite.";
-	if(KnownCount>0 && (MapChoices.Length>1 || ModeFilter!="" || bFavouritesOnly))
+		return VisibleServers.Length$(VisibleServers.Length==1 ? " server" : " servers")$"    /    Double-click to join. F marks a favourite.";
+	if(MapChoices.Length>1 || ModeFilter!="" || bFavouritesOnly)
 		return "No matching servers. Check the filters.";
 	return bLAN ? "Listening for local servers..." : "No compatible servers found.";
 }
@@ -359,13 +359,20 @@ function Render()
 	for(I=0; I<PageRows && First+I<VisibleServers.Length; ++I)
 		DrawServer(First+I,300+I*45);
 	if(VisibleServers.Length>0)
+	{
 		DrawDetails(Game.ListServers[VisibleServers[ServerIndex]]);
+		Label(Status(),222,606,605,25,Ink);
+	}
 	else
-		Label(Status(),234,350,972,27,Dim,1);
-	ScrollBar(839,300,268,VisibleServers.Length,PageRows,First);
+	{
+		Label(Status(),234,403,972,29,Dim,1);
+		Label("F5 to refresh. I to enter an address.",222,606,605,25,Ink);
+	}
 	if(VisibleServers.Length>PageRows)
+	{
+		ScrollBar(839,300,268,VisibleServers.Length,PageRows,First);
 		Region('ServerScroll',0,833,298,22,275);
-	Label(Status(),222,606,605,25,Ink);
+	}
 	Button('Join',0,"JOIN",855,619,131,36,false,VisibleServers.Length==0);
 	Button('Direct',0,"ENTER IP",987,619,128,36);
 	Button('Refresh',0,bPending ? "CANCEL" : "REFRESH",1116,619,127,36);
