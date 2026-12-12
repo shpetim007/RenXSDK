@@ -25,6 +25,7 @@ struct CanvasHUDLayoutOverride
 	var float MessageScale;
 	var float ScoreboardScale;
 	var float OverviewScale;
+	var float TerrainScale;
 };
 
 var config float BaseGlobalScale;
@@ -36,6 +37,7 @@ var config float BaseMinimapScale;
 var config float BaseMessageScale;
 var config float BaseScoreboardScale;
 var config float BaseOverviewScale;
+var config float BaseTerrainScale;
 
 var config array<CanvasHUDLayoutOverride> AspectRatioOverrides;
 var config array<CanvasHUDLayoutOverride> ResolutionOverrides;
@@ -51,7 +53,8 @@ static final function ApplyOverride(
 	out float MinimapScale,
 	out float MessageScale,
 	out float ScoreboardScale,
-	out float OverviewScale)
+	out float OverviewScale,
+	out float TerrainScale)
 {
 	if(LayoutOverride.GlobalScale > 0)
 		GlobalScale *= LayoutOverride.GlobalScale;
@@ -67,6 +70,8 @@ static final function ApplyOverride(
 		ScoreboardScale *= LayoutOverride.ScoreboardScale;
 	if(LayoutOverride.OverviewScale > 0)
 		OverviewScale *= LayoutOverride.OverviewScale;
+	if(LayoutOverride.TerrainScale > 0)
+		TerrainScale *= LayoutOverride.TerrainScale;
 }
 
 static final function ResolveLayout(
@@ -81,7 +86,8 @@ static final function ResolveLayout(
 	out float MinimapScale,
 	out float MessageScale,
 	out float ScoreboardScale,
-	out float OverviewScale)
+	out float OverviewScale,
+	out float TerrainScale)
 {
 	local int i;
 	local float AspectRatio;
@@ -97,6 +103,8 @@ static final function ResolveLayout(
 	ScoreboardScale = default.BaseScoreboardScale > 0 ? default.BaseScoreboardScale : 1.0;
 	OverviewScale = default.BaseOverviewScale > 0 ? default.BaseOverviewScale : 1.0;
 
+	TerrainScale = default.BaseTerrainScale > 0 ? default.BaseTerrainScale : 1.0;
+
 	AspectRatio = ScreenHeight > 0 ? float(ScreenWidth) / float(ScreenHeight) : 1.0;
 	for(i = 0; i < default.AspectRatioOverrides.Length; ++i)
 	{
@@ -106,7 +114,7 @@ static final function ResolveLayout(
 		{
 			ApplyOverride(LayoutOverride, GlobalScale, HorizontalOffset, VerticalOffset,
 				HorizontalSafeZone, VerticalSafeZone, MinimapScale, MessageScale,
-				ScoreboardScale, OverviewScale);
+				ScoreboardScale, OverviewScale, TerrainScale);
 		}
 	}
 
@@ -117,7 +125,7 @@ static final function ResolveLayout(
 		{
 			ApplyOverride(LayoutOverride, GlobalScale, HorizontalOffset, VerticalOffset,
 				HorizontalSafeZone, VerticalSafeZone, MinimapScale, MessageScale,
-				ScoreboardScale, OverviewScale);
+				ScoreboardScale, OverviewScale, TerrainScale);
 		}
 	}
 
@@ -128,7 +136,7 @@ static final function ResolveLayout(
 		{
 			ApplyOverride(LayoutOverride, GlobalScale, HorizontalOffset, VerticalOffset,
 				HorizontalSafeZone, VerticalSafeZone, MinimapScale, MessageScale,
-				ScoreboardScale, OverviewScale);
+				ScoreboardScale, OverviewScale, TerrainScale);
 		}
 	}
 
@@ -137,4 +145,5 @@ static final function ResolveLayout(
 	MessageScale = FClamp(MessageScale, 0.5, 2.0);
 	ScoreboardScale = FClamp(ScoreboardScale, 0.5, 1.5);
 	OverviewScale = FClamp(OverviewScale, 0.5, 1.25);
+	TerrainScale = FClamp(TerrainScale, 0.75, 2.0);
 }

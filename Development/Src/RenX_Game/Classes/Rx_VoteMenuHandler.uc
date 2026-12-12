@@ -47,7 +47,8 @@ function bool Disabled()
 // called from submenu to close handler
 function Terminate()
 {
-	Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC.SetVisible(true);
+	if(Rx_HUD(PlayerOwner.myHud) != None && Rx_HUD(PlayerOwner.myHud).HUDMovie != None && Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC != None)
+		Rx_HUD(PlayerOwner.myHud).HUDMovie.DeathLogMC.SetVisible(true);
 	VoteChoice = none;
 	PlayerOwner.DisableVoteMenu();
 }
@@ -94,7 +95,11 @@ function Display(Rx_HUD H)
 	if(NumPages != TempNumPages) NumPages = TempNumPages; // why?
 
 	if(choices.length < 1)
+	{
+		if(H.CanvasMain!=None)
+			H.CanvasMain.SetSideMenuVisible(false);
 		return;
+	}
 	//DisplayChoices(H, choices, NumPages);
 
 	Rx_HUD(PlayerOwner.myHUD).CreateVoteMenuArray(choices);

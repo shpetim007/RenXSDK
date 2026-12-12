@@ -377,10 +377,21 @@ replication
 		Misc_SpeedModifier, Misc_RateOfFireMod, Misc_ReloadSpeedMod, RespawnTimeModifier, CapturePoint, NextNameChangeTime, NameChanges; //The ones the Client actually needs to know
 }
 
+// Also available while the original Scaleform menus are selected.
+exec function SetCanvasHUD(bool bEnabled)
+{
+	class'Rx_HUD_Config'.static.SelectCanvas(bEnabled);
+	ClientMessage((bEnabled ? "Canvas" : "Scaleform") @ "will be used on the next map or menu load.");
+}
+
 event ClearOnlineDelegates()
 {
-	`RxGameObject.ServiceBrowser.ClearDelegates();
-	`RxGameObject.VQueryHandler.ClearDelegates();
+	local Rx_Game Game;
+	Game = Rx_Game(WorldInfo.Game);
+	if(Game!=None && Game.ServiceBrowser!=None)
+		Game.ServiceBrowser.ClearDelegates();
+	if(Game!=None && Game.VQueryHandler!=None && Game.VQueryHandler.Request!=None)
+		Game.VQueryHandler.ClearDelegates();
 	super.ClearOnlineDelegates();
 }
 
@@ -624,7 +635,7 @@ reliable client function RequestDeviceUUID()
 
 reliable server function SetDeviceUUID(string InHWID, string inUUID)
 {
-	`RxGameObject.PostLoginCommon(self, InHWID, inUUID);
+	//`RxGameObject.PostLoginCommon(self, InHWID, inUUID);
 	if (PlayerUUID == "" || GameUUID == "")
 	{
 		PlayerUUID = InHWID;
@@ -1079,6 +1090,17 @@ reliable server function bool DonateTimeAvailable()
 	return Worldinfo.GRI.ElapsedTime < Rx_Game(Worldinfo.Game).DonationsDisabledTime;
 }
 
+simulated function float GetCredits()
+{
+	if (Rx_PRI(PlayerReplicationInfo) != None)
+	{
+		return Rx_PRI(PlayerReplicationInfo).GetCredits();
+	}
+
+	// fallback
+	return 0;
+}
+
 simulated function bool CanDonate(int playerID, float amount, optional out string OutMessage, optional Rx_PRI target)
 {
 	local Rx_GRI GRI;
@@ -1287,6 +1309,11 @@ function EnableVoteMenu(bool donate)
 		return;
 	}
 
+	if(donate && Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None)
+	{
+		Rx_HUD(myHUD).OpenCanvasDonation();
+		return;
+	}
 	if (donate) VoteHandler = new (self) class'Rx_CreditDonationHandler';
 	else VoteHandler = new (self) VoteHandlerClass;
 	VoteHandler.Enabled(self);
@@ -1600,7 +1627,10 @@ reliable client function UpdateClientMapOrSurrenderCooldown(float cooldown)
 /** one1: Console input for vote choices. */
 function ShowVoteMenuConsole(string Text)
 {
-	StartTyping(Text);
+	if(Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None && VoteHandler!=None && VoteHandler.VoteChoice!=None)
+		Rx_HUD(myHUD).OpenCanvasPrompt('Vote',Text);
+	else
+		StartTyping(Text);
 }
 
 /** one1: Vote specific exec functions. */
@@ -1848,7 +1878,10 @@ reliable client function PMHostLoopback(string SayInput)
 	fMsg = "<font color='"$Rx_HUD(myHUD).HostColor$"'>"@ S @"</font>";
 	Rx_HUD(myHUD).PrivateChatMessageLog $= fMsg $ "\n";
 	if(Rx_HUD(myHUD).CanvasMain != None)
-		Rx_HUD(myHUD).CanvasMain.AddMessage(S,8.0,0);
+	{
+		Rx_HUD(myHUD).CanvasMain.AddMessage(fMsg,8.0,0);
+		Rx_HUD(myHUD).AddCanvasChatHistory(None, SayInput, 'PM_Loopback');
+	}
 	else if(Rx_HUD(myHUD).HudMovie != None)
 		Rx_HUD(myHUD).HudMovie.AddChatMessage(fMsg, S);
 }
@@ -1882,7 +1915,10 @@ exec function PrivateSay(String Recipient, String Message)
 
 exec function PrivateTalk()
 {
-	StartTyping("PrivateSay ");
+	if(Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).CanvasMain!=None)
+		Rx_HUD(myHUD).startprivatechat();
+	else
+		StartTyping("PrivateSay ");
 }
 
 exec function PrivateMessage(int PlayerID, String Msg)
@@ -2023,7 +2059,7 @@ optional SoundCue BeepSound)
 			break;
 		}
 
-	if( myHUD != None )
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).CommandText != None)
 	{
 		Rx_HUD(myHUD).CommandText.SetFlashText(TEXT,ColorToUse, Time, Size, bIsCommandMessage, bWarning, BeepSound);
 	}
@@ -2464,6 +2500,11 @@ state PlayerClimbing
 	{
 		local vector X,Y,Z, NewAccel;
 		local rotator OldRotation, ViewRotation;
+		if (Pawn == None)
+		{
+			GotoState('Dead');
+			return;
+		}
 
 		GetAxes(Rotation,X,Y,Z);
 
@@ -2503,6 +2544,10 @@ state PlayerClimbing
 
 	event bool IsSpectating()
 	{	// returns true if the player is admin pawn - lets admin pawn see all players on the map
+		if (Pawn == None)
+		{
+			return false;
+		}
 		return Pawn.IsA('Rx_Pawn_Admin');
 	}
 }
@@ -5489,6 +5534,8 @@ function PerformRefill( Rx_Controller cont )
 	if ( Role == ROLE_Authority )
 	{
 		Rx_Game(WorldInfo.Game).GetPurchaseSystem().PerformRefill(cont);
+		if(Rx_Weapon_RemoteC4(Pawn.Weapon) != None)
+			Rx_Weapon_RemoteC4(Pawn.Weapon).ShowC4();
 		return;
 	}
 	ServerPerformRefill(PTUsed);
@@ -6283,9 +6330,12 @@ function FadeInScoreboard()
 	//					besides, we need a fadeout anyways because Epic feels like Camera Actor
 	//					is the only one deserving ability to fade to black -.-
 
+	if(Rx_HUD(myHUD) == None)
+		return;
+
 	Rx_HUD(myHUD).SetShowScores(true);
-
-
+	if(Rx_HUD(myHUD).CanvasMain != None || Rx_HUD(myHUD).Scoreboard == None)
+		return;
 
 	Rx_HUD(myHUD).Scoreboard.Scoreboard.SetVisible(false);
 	Rx_HUD(myHUD).Scoreboard.ServerName.SetVisible(false);
@@ -6299,6 +6349,13 @@ function FadeInScoreboard()
 }
 
 function FadeOutScoreboard() {
+	if(Rx_HUD(myHUD) == None)
+		return;
+	if(Rx_HUD(myHUD).CanvasMain != None)
+	{
+		SetTimer(1.0, false, nameof(PlayResultScreen));
+		return;
+	}
 	//`log("################################ -( RxController:FadeOutScoreboard() )-");
 	if (Rx_HUD(myHUD).Scoreboard == none) {
 		Rx_HUD(myHUD).SetFadeToBlack(0.5,false);
@@ -6327,18 +6384,14 @@ function FadeOutScoreboard() {
 
 function PlayResultScreen()
 {
-	if(WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum())
-	{
-		PlayResultAnnouncement(true);
-		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(true);
-	}
+	local bool bWon;
 
-	else
-	{
-		PlayResultAnnouncement(false);
-		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(false);
-	}
-
+	if(WorldInfo.GRI == None || GetTeamNum() > TEAM_NOD)
+		return;
+	bWon = WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum();
+	PlayResultAnnouncement(bWon);
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).Scoreboard != None)
+		Rx_HUD(myHUD).Scoreboard.SetEndGameResult(bWon);
 }
 
 unreliable server function PlayResultAnnouncement(bool bWin)
@@ -6376,8 +6429,11 @@ function PlayEndGameSound()
 // 	`log("################################ -( Winning Team: " $ WorldInfo.GRI.Winner $" )-");
 // 	`log("################################ -( Winning Team Num: " $ WorldInfo.GRI.Winner.GetTeamNum() $" )-");
 	if (Rx_HUD(myHUD) != none && Rx_HUD(myHUD).JukeBox != none) {
-		Rx_HUD(myHUD).JukeBox.Stop();
+		if(Rx_HUD(myHUD).JukeBox.MusicComp != None)
+			Rx_HUD(myHUD).JukeBox.Stop();
 	}
+	if(GetTeamNum() > TEAM_NOD)
+		return;
 	if (WorldInfo.GRI.Winner != None && GetTeamNum() == WorldInfo.GRI.Winner.GetTeamNum())
 	{
 		PlaySound(TeamVictorySound[GetTeamNum()]);
@@ -7133,6 +7189,10 @@ function AdjustFOV(float DeltaTime)
 	super.AdjustFOV(DeltaTime);
 
 
+	/* Handepsilon: This script handles the weapon Ironsight transition.
+					It has no business of being here in the first place.
+					We need to move this to Rx_Weapon or its derivative.
+	*/
 	if(Rx_Pawn(Pawn) != None)
 	{
 		/** one1: ugh, this following code is very ugly, now I have to add my ugly part too :( */
@@ -7140,26 +7200,32 @@ function AdjustFOV(float DeltaTime)
 		//	Rx_Weapon_Airstrike(Rx_Pawn(Pawn).Weapon).SetFOV(self, DeltaTime);
 
 		weap = Rx_Weapon(Rx_Pawn(Pawn).weapon);
+
+		// Handepsilon : I had to make some changes because there are weapons that might be on the left instead of on the right
 		if(weap != None && weap.IsTimerActive('MoveWeaponToIronSight'))
 		{
 			v = weap.IronSightViewOffset - weap.PlayerViewOffset;
-			if(weap.PlayerViewOffset.y >= weap.IronSightViewOffset.y)
+			if(!weap.ReachedIronSight())
 			{
-				weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
-				if(weap.PlayerViewOffset.y <= weap.IronSightViewOffset.y)
-				{
-					weap.PlayerViewOffset = weap.IronSightViewOffset;
+				if(weap.AimRate != 0.0)
+					weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
 
-					weap.ClearTimer('MoveWeaponToIronSight');
-					weap.PlayerViewOffset = weap.IronSightViewOffset;
-					weap.StopZoom();
-					DesiredFOV = weap.ZoomedTargetFOV;
+				else
+					weap.PlayerViewOffset = weap.IronsightViewOffset; // to prevent 0 transition which results in it never getting resolved.
+			}
+			if(weap.ReachedIronSight())
+			{
+				weap.PlayerViewOffset = weap.IronSightViewOffset;
 
-					if(Rx_Weapon(pawn.Weapon).bIronSightCapable
-							&& !Rx_PlayerInput(PlayerInput).bClickToGoOutOfADS
-							&& !Rx_Pawn(pawn).bStartFirePressedButNoStopFireYet)
-						Rx_Weapon(pawn.Weapon).EndZoom(self);
-				}
+				weap.ClearTimer('MoveWeaponToIronSight');
+				weap.PlayerViewOffset = weap.IronSightViewOffset;
+				weap.StopZoom();
+				DesiredFOV = weap.ZoomedTargetFOV;
+
+				if(Rx_Weapon(pawn.Weapon).bIronSightCapable
+						&& !Rx_PlayerInput(PlayerInput).bClickToGoOutOfADS
+						&& !Rx_Pawn(pawn).bStartFirePressedButNoStopFireYet)
+					Rx_Weapon(pawn.Weapon).EndZoom(self);
 			}
 			if(UDKSkeletalMeshComponent(weap.Mesh).FOV > weap.ZoomedWeaponFov) {
 				WeaponFOVAngle = FInterpConstantTo(UDKSkeletalMeshComponent(weap.Mesh).FOV, weap.ZoomedWeaponFov, DeltaTime, 200.0);
@@ -7171,17 +7237,24 @@ function AdjustFOV(float DeltaTime)
 		else if(weap != None && weap.IsTimerActive('MoveWeaponOutOfIronSight'))
 		{
 			v = weap.NormalViewOffset - weap.PlayerViewOffset;
-			if(weap.PlayerViewOffset.y <= weap.NormalViewOffset.y) {
-				weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
-				if(weap.PlayerViewOffset.y >= weap.NormalViewOffset.y) {
-					weap.ClearTimer('MoveWeaponOutOfIronSight');
-					weap.PlayerViewOffset = weap.NormalViewOffset;
+			if(!weap.ReachedNormalSight())
+			{
+				if(weap.AimRate != 0.0)
+					weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
 
-					EndZoom();
-					if(weap.GetStateName() == 'Active' && !Rx_Pawn(pawn).bSprinting) {
-						weap.PlayIdleAnims();
-						weap.bPlayingIdleAnim = true;
-					}
+				else
+					weap.PlayerViewOffset = weap.NormalViewOffset;
+			}
+			if(weap.ReachedNormalSight())
+			{
+				weap.ClearTimer('MoveWeaponOutOfIronSight');
+				weap.PlayerViewOffset = weap.NormalViewOffset;
+
+				EndZoom();
+				if(weap.GetStateName() == 'Active' && !Rx_Pawn(pawn).bSprinting)
+				{
+					weap.PlayIdleAnims();
+					weap.bPlayingIdleAnim = true;
 				}
 			}
 			if(UDKSkeletalMeshComponent(weap.Mesh).FOV < WeaponFOV)
@@ -7417,7 +7490,7 @@ reliable client function PlayStartupMessage(byte StartupStage)
 		CountdownMessage="Match begins in "$(261-StartupStage)$" - "$ReadyMessage;
 		bMatchcountdownStarted = true;
 	}
-	else if(bMatchcountdownStarted && StartupStage >= 0)
+	else if(bMatchcountdownStarted && StartupStage < 5)
 		CountdownMessage="Match begins in "$(5-StartupStage)$" - "$ReadyMessage;
 
 	Rx_HUD(myHUD).CanvasMain.SetSubtitle("");
@@ -7960,12 +8033,15 @@ reliable server function SendRconOutCommand(string Command)
 
 reliable client function PlayKillSound()
 {
+	if (Rx_HUD(myHUD)!=None && Rx_HUD(myHUD).SystemSettingsHandler!=None)
+		PreviewKillSound(Rx_HUD(myHUD).SystemSettingsHandler.GetKillSound());
+}
+
+simulated function PreviewKillSound(int Preference)
+{
 	local SoundCue CustomSound;
 
-	CustomSound = SoundCue(DynamicLoadObject(CustomKillsound, class'SoundCue'));
-
-	//play kill sound based on settings (nBab)
-	switch (Rx_HUD(myHUD).SystemSettingsHandler.GetKillSound())
+	switch (Preference)
 	{
 		case 0:
 			ClientPlaySound(SoundCue'RX_SoundEffects.SFX.SC_Boink');
@@ -7983,6 +8059,8 @@ reliable client function PlayKillSound()
 			ClientPlaySound(SoundCue'RX_SoundEffects.Kill_Sounds.S_Goat_Cue');
 			break;
 		case 5:
+			if(CustomKillsound!="")
+				CustomSound = SoundCue(DynamicLoadObject(CustomKillsound, class'SoundCue', true));
 			if (CustomSound != None)
 				ClientPlaySound(CustomSound);
 		default:
@@ -8902,7 +8980,8 @@ exec function BumpGrenadeMC(int B)
 	local Rx_HUD rxhud;
 
 	rxhud=Rx_HUD(MyHUD);
-	rxhud.HUDMovie.BumpGrenadeMC(B);
+	if(rxhud != None && rxhud.HUDMovie != None)
+		rxhud.HUDMovie.BumpGrenadeMC(B);
 }
 
 /**Set modifiers**/
@@ -9504,6 +9583,7 @@ function CheckJumpOrDuck()
 
 	if(RxIfc_PassiveAbility(Pawn) != none)
 		PassivesPawn = RxIfc_PassiveAbility(Pawn);
+
 	if(PassivesPawn != none && WorldInfo.NetMode != NM_DedicatedServer)
 	{
 		if(bPressedJump)
@@ -9518,7 +9598,7 @@ function CheckJumpOrDuck()
 		if(bDuck != bLastDuck)
 		{
 			bLastDuck = bDuck;
-			PassivesPawn.ActivateCrouchAbility(bDuck != 0);
+			PassivesPawn.NotifyPassivesCrouched(bDuck != 0);
 		}
 		//Crouching/Duck passives are handled in Rx_PlayerInput
 	}
@@ -9649,6 +9729,8 @@ reliable server function PickupDeployedActorServer(Actor DeployedActor)
 	if (Rx_Weapon_DeployedActor(DeployedActor) == None) return;
 
 	Rx_Weapon_DeployedActor(DeployedActor).Pickup(self);
+	if(Rx_Weapon_RemoteC4(Pawn.Weapon) != None)
+		Rx_Weapon_RemoteC4(Pawn.Weapon).ShowC4();
 }
 
 /** Properties */
@@ -10147,7 +10229,7 @@ exec function GetEmitterInfo()
 
 reliable client function AddMarquee(Texture2D MarqueeTex, float LingerTime, optional SoundCue MarqueeSound)
 {
-	if(Rx_Hud(MyHud) != none)
+	if(Rx_HUD(myHUD) != None && Rx_HUD(myHUD).MarqueeManager != None)
 	{
 		Rx_Hud(MyHud).MarqueeManager.CreateMarqueeCard(MarqueeTex, LingerTime, MarqueeSound);
 	}
@@ -10449,7 +10531,6 @@ simulated function KismetJukeboxDelayedStop()
 			RxHUD.JukeBox.MusicComp.Stop();
 	}
 }
-
 
 DefaultProperties
 {

@@ -27,7 +27,8 @@ function bool DoStuff(optional byte AbilityNumber, optional bool bHeld)
 		Control.DestroyOldComMenu();
 		Control.CommanderTargetingReticule.Destroy();
 		Control.CommanderTargetingReticule = none;
-		Rx_HUD(Control.myHUD).HUDMovie.DeathLogMC.SetVisible(true);
+		if(Rx_HUD(Control.myHUD) != None && Rx_HUD(Control.myHUD).HUDMovie != None && Rx_HUD(Control.myHUD).HUDMovie.DeathLogMC != None)
+			Rx_HUD(Control.myHUD).HUDMovie.DeathLogMC.SetVisible(true);
 		return true; 	
 	}
 	else

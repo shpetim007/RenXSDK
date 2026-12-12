@@ -160,13 +160,21 @@ simulated state Charging
 		{
 			bCharging = true;
 
-			if(WorldInfo.NetMode != NM_DedicatedServer) {
-      		PlayDeployAnimation();
-	  		ChargeCueComp = CreateAudioComponent(ChargeCue, true, true, true, location, true);
-      		SetTimer(0.025f, true, 'ChargeProgress');
-      		ChargeProgress();
+			if(WorldInfo.NetMode != NM_DedicatedServer)
+			{
+				PlayDeployAnimation();
+				ChargeCueComp = CreateAudioComponent(ChargeCue, true, true, true, location, true);
+				SetTimer(0.025f, true, 'ChargeProgress');
+				ChargeProgress();
+			}
+			// Mac - Allow survival bots to place beacons
+			else if (Instigator != None && Instigator.Controller != None && Instigator.Controller.IsA('Rx_Bot_Survival'))
+			{
+				PlayDeployAnimation();
+				SetTimer(0.025f, true, 'ChargeProgress');
+				ChargeProgress();
+			}
 		}
-	}
    }
 
    simulated function BeginState(name PreviousStateName)
@@ -184,18 +192,23 @@ simulated state Charging
 	 if (bCharging == true)
 	 {
 		bCharging = false;
-	  
-     
+
+
       CurrentProgress = 0;
       bShowLoadPanel = false;
 
-      if(WorldInfo.NetMode != NM_DedicatedServer) 
+      if(WorldInfo.NetMode != NM_DedicatedServer)
       {
 		 CancelDeployAnimation();
 		 if (ChargeCueComp != none)
 		 {
 	  		ChargeCueComp.Stop();
 		 }
+	  }
+	  // Mac - Stop the animation for survival bots
+	  else if (Instigator != None && Instigator.Controller != None && Instigator.Controller.IsA('Rx_Bot_Survival'))
+	  {
+		 CancelDeployAnimation();
 	  }
 	 }
    }
@@ -206,7 +219,7 @@ simulated function CustomFire()
 //
 }
 
-simulated function bool Deploy()
+reliable server function bool Deploy()
 {
     local Rotator SpawnRot;
     local vector SpawnLoc, SpawnNormal,X, Y, Z;
@@ -292,13 +305,20 @@ reliable server function ServerDeploy()
 	Deploy();
 }
 
-simulated function bool IsValidPosition() 
+simulated function bool IsValidPosition()
 {
 	local vector HitLocation, HitNormal, off;
 	local Actor HitActor;
 	local float ZDistToBuildingCenter;
 	local float notCrouchedOffset;
-	
+
+	/*
+	Mac - We are only allowing beacon charging for survival bots which are only allowed to place at survivalbeaconpoints - always return true for them
+	If we ever want all bots to place beacons we need to set up a proper bot path here for checks
+	**/
+	if(Pawn(Owner) != None && Pawn(Owner).Controller != None && Pawn(Owner).Controller.IsA('Rx_Bot_Survival'))
+		return true;
+
 	if(bBlockDeployCloseToOwnBase && GetNearestSpottargetLocationIsOwnTeamBuilding())
 	{
 	  Rx_Controller(Pawn(Owner).Controller).ClientMessage("Planting Beacon failed: This location is too close to your base!");
@@ -308,7 +328,7 @@ simulated function bool IsValidPosition()
 	if(bAffectedByNoDeployVolume && Rx_Controller(Pawn(Owner).Controller).CheckIfInNoBeaconPlacementVolume())
 	{
 		Rx_Controller(Pawn(Owner).Controller).ClientMessage("Planting Beacon failed: This is a no-plant zone!");
-	  	return false;
+		return false;
 	}
 	 
 	off = Pawn(Owner).location;
@@ -393,13 +413,17 @@ simulated function ActiveRenderOverlays( HUD H )
    HudMovie = RxH.HudMovie;
 
    if (LastPos != Owner.Location || !bShowLoadPanel || C == none) {
-		if (HudMovie != none) {
+		if (RxH.CanvasMain != None)
+			RxH.CanvasMain.HideLoading();
+		else if (HudMovie != none) {
 			HudMovie.HideLoadingBar();
 		}
 		return;
    } 
 
-   if (HudMovie != none) {
+   if (RxH.CanvasMain != None) {
+		RxH.CanvasMain.ShowLoading(CurrentProgress,CurrentProgress<0.5 ? "Loading coordinates..." : "Connecting to satellite...");
+   } else if (HudMovie != none) {
 	
 	   if (CurrentProgress < 0.5){
 			HudMovie.ShowLoadingBar(CurrentProgress, "Loading Coordinates ...");

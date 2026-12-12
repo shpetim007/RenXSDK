@@ -88,6 +88,9 @@ function Init()
 	
 	//MusicComp.AdjustVolume(1,0.75f);
 	//`log("MusicComp.CurrentVolume? " $ MusicComp.CurrentVolume);
+	// Dedicated instances and clients launched with -nosound have no component.
+	if(MusicComp == None)
+		return;
 	MusicComp.bAutoDestroy = false;
 	//MusicComp.AdjustVolume(1,0.75f);
 
@@ -102,78 +105,54 @@ function Init()
 
 	ShuffleTracks();
 
-	LastShuffledTrack = ShuffledTracks[0];
+	if (ShuffledTracks.Length > 0)
+		LastShuffledTrack = ShuffledTracks[0];
 }
 
 function ShuffleTracks()
 {
-	local array<RxJukeBoxStruct> LocalJukeboxList;
-	local int i, j;
+	local int I, J;
+	local RxJukeBoxStruct Swap;
 
-	LocalJukeboxList = JukeBoxList;
-	ShuffledTracks.length = 0;
+	ShuffledTracks.Length = 0;
+	for(I=0; I<JukeBoxList.Length; ++I)
+		if(JukeBoxList[I].bSelected && JukeBoxList[I].TheSoundCue!=None)
+			ShuffledTracks.AddItem(JukeBoxList[I]);
 
-	for(i = 0;i < JukeBoxList.Length;i++)
+	for(I=ShuffledTracks.Length-1; I>0; --I)
 	{
-		if(LocalJukeboxList.length > 1)
-			j = Rand(LocalJukeboxList.Length);
-
-		else
-			j = 0;
-
-		ShuffledTracks[i] = LocalJukeboxList[j];
-		LocalJukeboxList.Remove(j,1);
+		J = Rand(I+1);
+		Swap = ShuffledTracks[I];
+		ShuffledTracks[I] = ShuffledTracks[J];
+		ShuffledTracks[J] = Swap;
 	}
 }
 
-function Play(int index) 
+function Play(int Index)
 {
-	local byte i;
+	local int I;
 
-	if(JukeBoxList[index].TheSoundCue == none)
-		Init();
-
-	if (!JukeBoxList[index].bSelected)
+	if(MusicComp==None || Index<0 || Index>=JukeBoxList.Length)
+		return;
+	for(I=0; I<JukeBoxList.Length; ++I)
 	{
-		//old code (nBab)
-		/*if (index + 1 < JukeBoxList.Length)
-			index++;
-		else
-			index = 0;
-
-		for (i = index; i < JukeBoxList.Length; i++)
+		if(JukeBoxList[Index].bSelected && JukeBoxList[Index].TheSoundCue!=None)
 		{
-			if (JukeBoxList[i].bSelected)
-			{
-				CurrentTrack = JukeBoxList[i];
-				break;
-			}
-			CurrentTrack.TheSoundCue = none;
-		}*/
-
-		//select the next song that is bSelected (nBab)
-		CurrentTrack.TheSoundCue = none;
-		for (i = 0; i < JukeBoxList.Length; i++)
-		{
-			if (JukeBoxList[index].bSelected)
-			{
-				CurrentTrack = JukeBoxList[index];
-				break;
-			}
-
-			if (index + 1 < JukeBoxList.Length)
-				index++;
-			else
-				index = 0;
-		}
-
-
-		if (CurrentTrack.TheSoundCue == none)
+			PlayTrack(Index);
 			return;
+		}
+		Index = (Index+1)%JukeBoxList.Length;
 	}
-	else
-		CurrentTrack = JukeBoxList[index];
+}
 
+// An explicit selection may be previewed before saving the playlist.
+function PlayTrack(int Index)
+{
+	if(MusicComp==None || Index<0 || Index>=JukeBoxList.Length || JukeBoxList[Index].TheSoundCue==None)
+		return;
+	self.Stop();
+	CurrentTrack = JukeBoxList[Index];
+	LastShuffledTrack = CurrentTrack;
 	bStopped = false;
 	MusicComp.SoundCue = CurrentTrack.TheSoundCue;
 	MusicComp.Play();
@@ -181,52 +160,26 @@ function Play(int index)
 
 function PlayShuffled()
 {
-	local int TrackInt;
-	local bool bMusicFound;
+	local int I, Index;
 
-	TrackInt = ShuffledTracks.Find('TrackName', LastShuffledTrack.TrackName) + 1;
-
-	if (TrackInt == INDEX_NONE)
-	{
-		`warn("Jukebox :: Failed to shuffle tracks properly");
-		Play(0);
-		bShuffled = false;
+	if(MusicComp==None || JukeBoxList.Length==0)
 		return;
-	}
-	else
-	{
-		while(TrackInt < ShuffledTracks.length && !bMusicFound)
-		{
-			if(ShuffledTracks[TrackInt].TheSoundCue == None)
-			{
-				TrackInt++;
-			}
-			else
-			{
-				bMusicFound = true;
-				CurrentTrack = ShuffledTracks[TrackInt];
-			}
-		}
-			
-		if (TrackInt >= ShuffledTracks.length)
-			CurrentTrack = ShuffledTracks[0];
-
-	}
-
-	if(CurrentTrack.TheSoundCue == none)
-		Init();
-
-	bStopped = false;
-	MusicComp.SoundCue = CurrentTrack.TheSoundCue;
-	MusicComp.Play();
-
-	LastShuffledTrack = CurrentTrack;
+	// Scaleform can edit the playlist without rebuilding ShuffledTracks.
+	if(ShuffledTracks.Length==0)
+		ShuffleTracks();
+	if(ShuffledTracks.Length==0)
+		return;
+	I = (ShuffledTracks.Find('TrackName',LastShuffledTrack.TrackName)+1)%ShuffledTracks.Length;
+	Index = JukeBoxList.Find('TrackName',ShuffledTracks[I].TrackName);
+	if(Index>=0)
+		Play(Index);
 }
 
 function Stop()
 {
 	bStopped = true;
-	MusicComp.Stop();
+	if(MusicComp!=None && MusicComp.IsPlaying())
+		MusicComp.Stop();
 }
 
 DefaultProperties
