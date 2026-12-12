@@ -470,7 +470,7 @@ simulated exec function Duck()
 {
 	super.Duck();
 
-	if(bDuck == 1 && RxIfc_PassiveAbility(Pawn) != none)
+	if(RxIfc_PassiveAbility(Pawn) != none)
 	{
 		RxIfc_PassiveAbility(Pawn).NotifyPassivesCrouched(true);
 	}
@@ -481,7 +481,7 @@ simulated exec function UnDuck()
 {
 	super.UnDuck();
 	
-	if(bDuck == 0 && RxIfc_PassiveAbility(Pawn) != none)
+	if(RxIfc_PassiveAbility(Pawn) != none)
 	{
 		RxIfc_PassiveAbility(Pawn).NotifyPassivesCrouched(false);
 	}

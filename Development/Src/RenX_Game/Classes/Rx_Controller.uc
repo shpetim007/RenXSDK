@@ -624,7 +624,7 @@ reliable client function RequestDeviceUUID()
 
 reliable server function SetDeviceUUID(string InHWID, string inUUID)
 {
-	`RxGameObject.PostLoginCommon(self, InHWID, inUUID);
+	//`RxGameObject.PostLoginCommon(self, InHWID, inUUID);
 	if (PlayerUUID == "" || GameUUID == "")
 	{
 		PlayerUUID = InHWID;
@@ -1077,6 +1077,17 @@ exec function DonateCredits(int playerID, float amount)
 reliable server function bool DonateTimeAvailable()
 {
 	return Worldinfo.GRI.ElapsedTime < Rx_Game(Worldinfo.Game).DonationsDisabledTime;
+}
+
+simulated function float GetCredits()
+{
+	if (Rx_PRI(PlayerReplicationInfo) != None)
+	{
+		return Rx_PRI(PlayerReplicationInfo).GetCredits();
+	}
+
+	// fallback
+	return 0;
 }
 
 simulated function bool CanDonate(int playerID, float amount, optional out string OutMessage, optional Rx_PRI target)
@@ -2464,6 +2475,11 @@ state PlayerClimbing
 	{
 		local vector X,Y,Z, NewAccel;
 		local rotator OldRotation, ViewRotation;
+		if (Pawn == None)
+		{
+			GotoState('Dead');
+			return;
+		}
 
 		GetAxes(Rotation,X,Y,Z);
 
@@ -2503,6 +2519,10 @@ state PlayerClimbing
 
 	event bool IsSpectating()
 	{	// returns true if the player is admin pawn - lets admin pawn see all players on the map
+		if (Pawn == None)
+		{
+			return false;
+		}
 		return Pawn.IsA('Rx_Pawn_Admin');
 	}
 }
@@ -5489,6 +5509,8 @@ function PerformRefill( Rx_Controller cont )
 	if ( Role == ROLE_Authority )
 	{
 		Rx_Game(WorldInfo.Game).GetPurchaseSystem().PerformRefill(cont);
+		if(Rx_Weapon_RemoteC4(Pawn.Weapon) != None)
+			Rx_Weapon_RemoteC4(Pawn.Weapon).ShowC4();
 		return;
 	}
 	ServerPerformRefill(PTUsed);
@@ -7133,6 +7155,10 @@ function AdjustFOV(float DeltaTime)
 	super.AdjustFOV(DeltaTime);
 
 
+	/* Handepsilon: This script handles the weapon Ironsight transition.
+					It has no business of being here in the first place.
+					We need to move this to Rx_Weapon or its derivative.
+	*/
 	if(Rx_Pawn(Pawn) != None)
 	{
 		/** one1: ugh, this following code is very ugly, now I have to add my ugly part too :( */
@@ -7140,26 +7166,32 @@ function AdjustFOV(float DeltaTime)
 		//	Rx_Weapon_Airstrike(Rx_Pawn(Pawn).Weapon).SetFOV(self, DeltaTime);
 
 		weap = Rx_Weapon(Rx_Pawn(Pawn).weapon);
+
+		// Handepsilon : I had to make some changes because there are weapons that might be on the left instead of on the right
 		if(weap != None && weap.IsTimerActive('MoveWeaponToIronSight'))
 		{
 			v = weap.IronSightViewOffset - weap.PlayerViewOffset;
-			if(weap.PlayerViewOffset.y >= weap.IronSightViewOffset.y)
+			if(!weap.ReachedIronSight())
 			{
-				weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
-				if(weap.PlayerViewOffset.y <= weap.IronSightViewOffset.y)
-				{
-					weap.PlayerViewOffset = weap.IronSightViewOffset;
+				if(weap.AimRate != 0.0)
+					weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
 
-					weap.ClearTimer('MoveWeaponToIronSight');
-					weap.PlayerViewOffset = weap.IronSightViewOffset;
-					weap.StopZoom();
-					DesiredFOV = weap.ZoomedTargetFOV;
+				else
+					weap.PlayerViewOffset = weap.IronsightViewOffset; // to prevent 0 transition which results in it never getting resolved.
+			}
+			if(weap.ReachedIronSight())
+			{
+				weap.PlayerViewOffset = weap.IronSightViewOffset;
 
-					if(Rx_Weapon(pawn.Weapon).bIronSightCapable
-							&& !Rx_PlayerInput(PlayerInput).bClickToGoOutOfADS
-							&& !Rx_Pawn(pawn).bStartFirePressedButNoStopFireYet)
-						Rx_Weapon(pawn.Weapon).EndZoom(self);
-				}
+				weap.ClearTimer('MoveWeaponToIronSight');
+				weap.PlayerViewOffset = weap.IronSightViewOffset;
+				weap.StopZoom();
+				DesiredFOV = weap.ZoomedTargetFOV;
+
+				if(Rx_Weapon(pawn.Weapon).bIronSightCapable
+						&& !Rx_PlayerInput(PlayerInput).bClickToGoOutOfADS
+						&& !Rx_Pawn(pawn).bStartFirePressedButNoStopFireYet)
+					Rx_Weapon(pawn.Weapon).EndZoom(self);
 			}
 			if(UDKSkeletalMeshComponent(weap.Mesh).FOV > weap.ZoomedWeaponFov) {
 				WeaponFOVAngle = FInterpConstantTo(UDKSkeletalMeshComponent(weap.Mesh).FOV, weap.ZoomedWeaponFov, DeltaTime, 200.0);
@@ -7171,17 +7203,24 @@ function AdjustFOV(float DeltaTime)
 		else if(weap != None && weap.IsTimerActive('MoveWeaponOutOfIronSight'))
 		{
 			v = weap.NormalViewOffset - weap.PlayerViewOffset;
-			if(weap.PlayerViewOffset.y <= weap.NormalViewOffset.y) {
-				weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
-				if(weap.PlayerViewOffset.y >= weap.NormalViewOffset.y) {
-					weap.ClearTimer('MoveWeaponOutOfIronSight');
-					weap.PlayerViewOffset = weap.NormalViewOffset;
+			if(!weap.ReachedNormalSight())
+			{
+				if(weap.AimRate != 0.0)
+					weap.PlayerViewOffset = weap.PlayerViewOffset + Normal(v)*weap.AimRate*DeltaTime;
 
-					EndZoom();
-					if(weap.GetStateName() == 'Active' && !Rx_Pawn(pawn).bSprinting) {
-						weap.PlayIdleAnims();
-						weap.bPlayingIdleAnim = true;
-					}
+				else
+					weap.PlayerViewOffset = weap.NormalViewOffset;
+			}
+			if(weap.ReachedNormalSight())
+			{
+				weap.ClearTimer('MoveWeaponOutOfIronSight');
+				weap.PlayerViewOffset = weap.NormalViewOffset;
+
+				EndZoom();
+				if(weap.GetStateName() == 'Active' && !Rx_Pawn(pawn).bSprinting)
+				{
+					weap.PlayIdleAnims();
+					weap.bPlayingIdleAnim = true;
 				}
 			}
 			if(UDKSkeletalMeshComponent(weap.Mesh).FOV < WeaponFOV)
@@ -9504,6 +9543,7 @@ function CheckJumpOrDuck()
 
 	if(RxIfc_PassiveAbility(Pawn) != none)
 		PassivesPawn = RxIfc_PassiveAbility(Pawn);
+
 	if(PassivesPawn != none && WorldInfo.NetMode != NM_DedicatedServer)
 	{
 		if(bPressedJump)
@@ -9518,7 +9558,7 @@ function CheckJumpOrDuck()
 		if(bDuck != bLastDuck)
 		{
 			bLastDuck = bDuck;
-			PassivesPawn.ActivateCrouchAbility(bDuck != 0);
+			PassivesPawn.NotifyPassivesCrouched(bDuck != 0);
 		}
 		//Crouching/Duck passives are handled in Rx_PlayerInput
 	}
@@ -9649,6 +9689,8 @@ reliable server function PickupDeployedActorServer(Actor DeployedActor)
 	if (Rx_Weapon_DeployedActor(DeployedActor) == None) return;
 
 	Rx_Weapon_DeployedActor(DeployedActor).Pickup(self);
+	if(Rx_Weapon_RemoteC4(Pawn.Weapon) != None)
+		Rx_Weapon_RemoteC4(Pawn.Weapon).ShowC4();
 }
 
 /** Properties */
@@ -10449,7 +10491,6 @@ simulated function KismetJukeboxDelayedStop()
 			RxHUD.JukeBox.MusicComp.Stop();
 	}
 }
-
 
 DefaultProperties
 {

@@ -1637,9 +1637,9 @@ function float GetProjectileRange(Weapon W)
 
 function AddNewSpotTarget(actor SpotTarget) 
 {
-	
 	if(LastSpotTarget != SpotTarget && SpotTargets.Find(SpotTarget) == -1) 
 	{
+
 		if(Pawn(SpotTarget) != None && (Pawn(SpotTarget).Health <= 0 || Pawn(SpotTarget).GetTeamNum() == 255))
 			return;
 			
@@ -2538,7 +2538,7 @@ function DrawCenteredText(string Text, float CentX, float CentY)
 	Canvas.DrawText(Text, false); 
 }
 
-function DrawDelimitedText(string Txt, string Delimiter, float CurX, float CurY, optional bool bDrawBackground = false, optional color BGColor, optional float XExcess = 1.0, optional float YExcess = 1.0, optional float TextScaling = 1.0) //Use single character for delimiter 
+function DrawDelimitedText(string Txt, string Delimiter, float CurX, float CurY, optional bool bDrawBackground = false, optional color BGColor, optional float XExcess = 1.0, optional float YExcess = 1.0, optional float TextScaling = 1.0, optional bool bCentered) //Use single character for delimiter
 {
 	local array<string> DelimitedString; 
 	local string WorkingText, StringPiece; 
@@ -2565,22 +2565,21 @@ function DrawDelimitedText(string Txt, string Delimiter, float CurX, float CurY,
 		WorkingText=Right(WorkingText, (Len(WorkingText)-(Len(StringPiece)+1) )); //Delete the piece we were working with
 	}
 	
-	
 	Canvas.TextSize("A", XL, YL);
-	Canvas.SetPos(CurX,CurY);
+	//Canvas.SetPos(bCentered ? CurX - (LongestStringLength) : CurX,CurY);
 	if(bDrawBackground) 
 	{
 		OldColor = Canvas.DrawColor;
 		Canvas.DrawColor=BGColor;
-		Canvas.SetPos(CurX-XExcess,CurY-YExcess); 
+		Canvas.SetPos(bCentered ? CurX - (LongestStringLength*0.5)-XExcess : CurX-XExcess,CurY-YExcess);
 		Canvas.DrawRect(LongestStringLength*XExcess*FontScale, (YL*(DelimitedString.Length+1)*YExcess*FontScale));
 		Canvas.DrawColor = OldColor; 
 	}
-	
 		
 	for(i=0;i<DelimitedString.Length;i++)
 	{
-		Canvas.SetPos(CurX,CurY+(YL*ContextMenu_TextSeparationY*i*FontScale));
+		Canvas.TextSize(DelimitedString[i], XL, YL);
+		Canvas.SetPos(bCentered ? CurX-(XL*0.5) : CurX,CurY+(YL*ContextMenu_TextSeparationY*i*FontScale));
 		Canvas.DrawText(DelimitedString[i],false,FontScale,FontScale); 
 	}
 }
@@ -2925,6 +2924,10 @@ function LocalizedMessage
 		else
 			AddDisarmedMessage(RelatedPRI_1, class<Rx_Weapon_DeployedBeacon>(OptionalObject), Switch);
 	}
+	else if (InMessageClass == class'Rx_Message_Airstrike')
+	{
+		AddCalledInMessage(RelatedPRI_1, class<Rx_Weapon_Airstrike>(OptionalObject));
+	}
 	else if (InMessageClass == class'GameMessage')
 	{
 		switch (switch)
@@ -3078,6 +3081,11 @@ function AddDeployedMessage(PlayerReplicationInfo Deployer, class<Rx_Weapon_Depl
 		CanvasMain.AddMessage(GetColouredName(Deployer) $" deployed "$ DeployedClass.default.DeployableName, 10.0, 4);
 	else
 		HudMovie.AddGameEventMessage(GetColouredName(Deployer) $" deployed <font color='"$GetTeamColour(Deployer.GetTeamNum())$"'>"$DeployedClass.default.DeployableName$"</font>");
+}
+
+function AddCalledInMessage(PlayerReplicationInfo Caller, class<Rx_Weapon_Airstrike> Airstrike )
+{
+	HudMovie.AddGameEventMessage(GetColouredName(Caller) $" called in <font color='"$ GetTeamColour(Caller.GetTeamNum()) $"'>"$ Airstrike.default.ItemName $"</font>");
 }
 
 function AddDisarmedMessage(PlayerReplicationInfo Disarmer, class<Rx_Weapon_DeployedBeacon> DeployedClass, byte DeployedTeam )

@@ -45,7 +45,7 @@ Reference: `main-menu-skirmish-map.jpg`; source: `Rx_GFxFrontEnd_Skirmish.uc`.
 Reference: `pause-settings-video.jpg`, `pause-settings-audio.jpg`, `pause-settings-input.jpg`, `pause-settings-interface.jpg`; sources: `Rx_GFxFrontEnd_Settings.uc`, `Rx_GFxPauseMenu_SettingsMenu.uc`, `Rx_SystemSettingsHandler.uc`.
 
 - [-] Shared Canvas component and tab layout exist.
-- [x] Resolution, anti-aliasing, graphics bucket, brightness, FOV, FPS cap, VSync, motion blur, dynamic lights/shadows, ambient occlusion, PhysX.
+- [x] Resolution, anti-aliasing, graphics bucket, brightness, FOV, FPS cap, VSync, motion blur, dynamic lights/shadows, and ambient occlusion. Hardware PhysX is globally disabled and deliberately not exposed.
 - [-] Video remaining: screen mode, texture filtering/detail, detail/character/effects/shadow LOD, gore, light-environment/composite/directional lighting, bloom/DoF/threshold, lens flares, distortion/particle drop, static/dynamic decals, frame smoothing, D3D10/D3D9 MSAA.
 - [-] Audio: SFX/music/ambiance/dialogue/EVA volume implemented.
 - [ ] Audio remaining: OpenAL, hit sounds, autoplay, kill sound selection/preview, complete music playlist/player controls.

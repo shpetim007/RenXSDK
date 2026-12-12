@@ -141,7 +141,7 @@ function int RowCount()
 {
 	switch(ActiveTab)
 	{
-		case CST_Video: return 12;
+		case CST_Video: return 11;
 		case CST_Audio: return 5;
 		case CST_Input: return 9;
 		case CST_Interface: return 10;
@@ -154,7 +154,7 @@ function string RowLabel(int Row)
 	switch(ActiveTab)
 	{
 		case CST_Video:
-			switch(Row) { case 0:return "SCREEN RESOLUTION"; case 1:return "ANTI-ALIASING"; case 2:return "GRAPHICS PRESET"; case 3:return "BRIGHTNESS"; case 4:return "FIELD OF VIEW"; case 5:return "FRAME RATE CAP"; case 6:return "V-SYNC"; case 7:return "MOTION BLUR"; case 8:return "DYNAMIC LIGHTS"; case 9:return "DYNAMIC SHADOWS"; case 10:return "AMBIENT OCCLUSION"; case 11:return "HARDWARE PHYSX"; }
+			switch(Row) { case 0:return "SCREEN RESOLUTION"; case 1:return "ANTI-ALIASING"; case 2:return "GRAPHICS PRESET"; case 3:return "BRIGHTNESS"; case 4:return "FIELD OF VIEW"; case 5:return "FRAME RATE CAP"; case 6:return "V-SYNC"; case 7:return "MOTION BLUR"; case 8:return "DYNAMIC LIGHTS"; case 9:return "DYNAMIC SHADOWS"; case 10:return "AMBIENT OCCLUSION"; }
 		case CST_Audio:
 			switch(Row) { case 0:return "SFX VOLUME"; case 1:return "MUSIC VOLUME"; case 2:return "AMBIANCE VOLUME"; case 3:return "DIALOGUE VOLUME"; case 4:return "E.V.A. VOLUME"; }
 		case CST_Input:
@@ -171,7 +171,7 @@ function string RowValue(int Row)
 	switch(ActiveTab)
 	{
 		case CST_Video:
-			switch(Row) { case 0:return Resolutions.Length>0 ? Resolutions[CurrentResolutionIndex] : Settings.GetCurrentResolution(); case 1:return AntiAliasingOptions.Length>0 ? AntiAliasingOptions[CurrentAAIndex] : "DEFAULT"; case 2:return PresetName(Settings.GraphicsPresetLevel); case 3:return string(int(Settings.GetGammaSettings()*20))$"%"; case 4:return string(int(Settings.GetFOV())); case 5:return string(int(Settings.GetFPSSetting())); case 6:return BoolText(Settings.UseVsync); case 7:return BoolText(Settings.MotionBlur); case 8:return BoolText(Settings.DynamicLights); case 9:return BoolText(Settings.DynamicShadows); case 10:return BoolText(Settings.AmbientOcclusion); case 11:return BoolText(!Settings.GetDisablePhysXHardwareSupport()); }
+			switch(Row) { case 0:return Resolutions.Length>0 ? Resolutions[CurrentResolutionIndex] : Settings.GetCurrentResolution(); case 1:return AntiAliasingOptions.Length>0 ? AntiAliasingOptions[CurrentAAIndex] : "DEFAULT"; case 2:return PresetName(Settings.GraphicsPresetLevel); case 3:return string(int(Settings.GetGammaSettings()*20))$"%"; case 4:return string(int(Settings.GetFOV())); case 5:return string(int(Settings.GetFPSSetting())); case 6:return BoolText(Settings.UseVsync); case 7:return BoolText(Settings.MotionBlur); case 8:return BoolText(Settings.DynamicLights); case 9:return BoolText(Settings.DynamicShadows); case 10:return BoolText(Settings.AmbientOcclusion); }
 		case CST_Audio:
 			switch(Row) { case 0:return Percent(Settings.SFXVolume); case 1:return Percent(Settings.MusicVolume); case 2:return Percent(Settings.AmbientVolume); case 3:return Percent(Settings.CharacterVolume); case 4:return Percent(Settings.AnnouncerVolume); }
 		case CST_Input:
@@ -228,7 +228,7 @@ function ChangeSelected(int Direction)
 	{
 		case CST_Video:
 			bVideoDirty=true;
-			switch(SelectedRow) { case 0: ChangeResolution(Direction); break; case 1: ChangeAntiAliasing(Direction); break; case 2: Settings.SetSettingBucket(byte(Clamp(Settings.GraphicsPresetLevel+Direction,0,6))); break; case 3: Settings.SetGammaSettings(FClamp(Settings.GetGammaSettings()+Direction*0.05,0.5,2.0)); break; case 4: Settings.SetFOV(FClamp(Settings.GetFOV()+Direction*5,70,120)); break; case 5:Settings.SetFPSSetting(FClamp(Settings.GetFPSSetting()+Direction*5,30,240)); break; case 6: ToggleScaleBool("UseVsync",Settings.UseVsync); break; case 7: ToggleScaleBool("MotionBlur",Settings.MotionBlur); break; case 8: ToggleScaleBool("DynamicLights",Settings.DynamicLights); break; case 9: ToggleScaleBool("DynamicShadows",Settings.DynamicShadows); break; case 10: Settings.SetAmbientOcclusion(!Settings.AmbientOcclusion); break; case 11: Settings.SetDisablePhysXHardwareSupport(!Settings.GetDisablePhysXHardwareSupport()); break; }
+			switch(SelectedRow) { case 0: ChangeResolution(Direction); break; case 1: ChangeAntiAliasing(Direction); break; case 2: Settings.SetSettingBucket(byte(Clamp(Settings.GraphicsPresetLevel+Direction,0,6))); break; case 3: Settings.SetGammaSettings(FClamp(Settings.GetGammaSettings()+Direction*0.05,0.5,2.0)); break; case 4: Settings.SetFOV(FClamp(Settings.GetFOV()+Direction*5,70,120)); break; case 5:Settings.SetFPSSetting(FClamp(Settings.GetFPSSetting()+Direction*5,30,240)); break; case 6: ToggleScaleBool("UseVsync",Settings.UseVsync); break; case 7: ToggleScaleBool("MotionBlur",Settings.MotionBlur); break; case 8: ToggleScaleBool("DynamicLights",Settings.DynamicLights); break; case 9: ToggleScaleBool("DynamicShadows",Settings.DynamicShadows); break; case 10: Settings.SetAmbientOcclusion(!Settings.AmbientOcclusion); break; }
 			break;
 		case CST_Audio:
 			switch(SelectedRow) { case 0: Value=FClamp(Settings.SFXVolume+Direction*0.05,0,1); Settings.SFXVolume=Value; SetVolume("SFX",Value); break; case 1: Value=FClamp(Settings.MusicVolume+Direction*0.05,0,1); Settings.MusicVolume=Value; SetVolume("Music",Value); break; case 2: Value=FClamp(Settings.AmbientVolume+Direction*0.05,0,1); Settings.AmbientVolume=Value; SetVolume("Ambient",Value); break; case 3: Value=FClamp(Settings.CharacterVolume+Direction*0.05,0,1); Settings.CharacterVolume=Value; SetVolume("Character",Value); break; case 4: Value=FClamp(Settings.AnnouncerVolume+Direction*0.05,0,1); Settings.AnnouncerVolume=Value; SetVolume("Announcer",Value); break; } Settings.SaveConfig(); break;
@@ -362,7 +362,6 @@ function ResetVideoDefaults()
 	if(!Settings.DynamicLights) ToggleScaleBool("DynamicLights",false);
 	if(!Settings.DynamicShadows) ToggleScaleBool("DynamicShadows",false);
 	if(Settings.AmbientOcclusion) Settings.SetAmbientOcclusion(false);
-	if(Settings.GetDisablePhysXHardwareSupport()) Settings.SetDisablePhysXHardwareSupport(false);
 	CurrentResolutionIndex=Resolutions.Find("1920x1080");
 	if(CurrentResolutionIndex < 0) CurrentResolutionIndex=0;
 	bVideoDirty=true; DialogState=0; StatusText="Video defaults selected. Press SAVE to apply.";
