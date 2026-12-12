@@ -54,7 +54,8 @@ function Render(bool bPause)
 	{
 		SafeX = FMax(0,Main.LayoutHorizontalSafeZone);
 		SafeY = FMax(0,Main.LayoutVerticalSafeZone);
-		Scale = FClamp(Main.LayoutScoreboardScale*Main.LayoutGlobalScale,0.6,1.03);
+		// The left and right building columns occupy the full reference width.
+		Scale = FClamp(Main.LayoutScoreboardScale*Main.LayoutGlobalScale,0.6,1.0);
 		Scale = FMin(Scale,FMin(1366/(1310+2*SafeX),768/(732+2*SafeY)));
 		SetViewScale(Scale,Main.LayoutHorizontalOffset,Main.LayoutVerticalOffset);
 		C = MakeColor(0,4,9,248);

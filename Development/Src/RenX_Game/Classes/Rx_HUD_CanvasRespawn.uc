@@ -124,20 +124,20 @@ function Render()
 	Y = 500;
 	Picture(Texture2D'RenXHud.T_RespawnUI_Hexagon_Big',X-26,Y-24,184,164,true);
 	Picture(Family.default.PT_Icon,X+13,Y+15,106,63,true);
-	Label(Family.default.UIString,X+25,Y+61,82,22,Bright,1);
+	Label(Family.default.UIString,X+17,Y+61,98,22,Bright,1,0.9);
 	if(Choices.Length>1)
 	{
 		Label(LeftKey$"  <",X-74,Y+43,68,24,Ink,2);
 		Label(">  "$RightKey,X+138,Y+43,68,24,Ink);
 	}
 	if(Countdown>0)
-		ActionText = "SPAWN IN "$Countdown;
+		ActionText = "IN "$Countdown$"s";
 	else if(!PC.WorldInfo.GRI.bMatchHasBegun)
 		ActionText = PC.bPlayerIsReady ? "READY" : "WAITING";
 	else
-		ActionText = "FIRE TO SPAWN";
+		ActionText = "SPAWN";
 	Picture(Texture2D'RenXHud.T_RespawnUI_Hexagon_Spawn',X+8,Y+96,116,54);
-	Label(ActionText,X+39,Y+114,54,17,Bright,1);
+	Label(ActionText,X+37,Y+114,58,17,Bright,1);
 }
 
 defaultproperties

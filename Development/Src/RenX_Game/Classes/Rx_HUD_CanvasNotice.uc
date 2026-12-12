@@ -5,7 +5,7 @@ class Rx_HUD_CanvasNotice extends Rx_HUD_CanvasView;
 struct AdminNotice
 {
 	var string Body;
-	var bool bWarning;
+	var bool bWarning, bIdle;
 };
 
 const VisibleRows=10;
@@ -16,8 +16,27 @@ var int First;
 function Enqueue(string Body, bool bWarning)
 {
 	local AdminNotice Entry;
+	local int Existing;
 	Entry.Body = Repl(Repl(Body,Chr(13),""),Chr(10)," ");
 	Entry.bWarning = bWarning;
+	// Rx_Controller.KickWarning sends the same idle reminder every five
+	// seconds with a new time. Acknowledge the latest update only once.
+	Entry.bIdle = bWarning && InStr(Body,"You will be kicked in ")==0 &&
+		InStr(Body," for being idle unless you show activity!")>0;
+	if(Entry.bIdle)
+	{
+		Existing = Notices.Find('bIdle',true);
+		if(Existing>=0)
+		{
+			Notices[Existing] = Entry;
+			if(Existing==0)
+			{
+				Lines.Length = 0;
+				First = 0;
+			}
+			return;
+		}
+	}
 	Notices.AddItem(Entry);
 }
 

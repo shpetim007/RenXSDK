@@ -1243,7 +1243,7 @@ function DrawPawnInfo()
 	local Rx_PRI PRI;
 	local int Health, MaxHealth, Armor, MaxArmor, Ammo, Reserve;
 	local Rx_WeaponAbility HeldAbility;
-	local float S, X, Y, W, H, ReloadPct;
+	local float S, X, Y, W, H, ReloadPct, VitalsRight;
 	local string WeaponName;
 
 	P = GetDisplayPawn();
@@ -1297,6 +1297,7 @@ function DrawPawnInfo()
 	X = (MapRenderer != None && MapRenderer.MinimapSize > 0)
 		? MapRenderer.MinimapX+MapRenderer.MinimapSize+8*S
 		: (12+LayoutHorizontalSafeZone+LayoutHorizontalOffset)*S;
+	VitalsRight = X+W+4*S;
 	Y = Canvas.SizeY-H-(37+LayoutVerticalSafeZone-LayoutVerticalOffset)*S;
 	if(Infantry!=None && RenxHud.WorldInfo.TimeSeconds<BleedUntil)
 	{
@@ -1334,7 +1335,11 @@ function DrawPawnInfo()
 	{
 		DrawVehicleStatus(Vehicle,X,Y,W);
 		if(VehicleWeapon!=None)
+		{
 			DrawVehicleAmmo(VehicleWeapon,X,Y,W);
+			if(P==RenxHud.PlayerOwner.Pawn)
+				DrawItemHints(None,VehicleWeapon,VitalsRight,X-4*S);
+		}
 		return;
 	}
 	if(Weapon==None)
@@ -1374,6 +1379,66 @@ function DrawPawnInfo()
 		DrawWeaponWheel(P,Weapon,X+W-88*S,Y-222*S,81*S,207*S);
 	DrawInventoryCounts(PRI,X,Y,W);
 	DrawAbilityStatus(Infantry,X,Y,W);
+	if(P==RenxHud.PlayerOwner.Pawn)
+		DrawItemHints(Weapon,None,VitalsRight,X-4*S);
+}
+
+// The equipped item supplies localized, state-dependent captions and their
+// tints. Keep them clear of the permanent inventory, timer and chat editor.
+function DrawItemHints(Rx_Weapon Item, Rx_Vehicle_Weapon Mounted, float LeftX, float RightX)
+{
+	local string First, Second;
+	local float X, Y, S, W, H;
+	local LinearColor Tint;
+
+	if(bShowLoading || bShowSideMenu || bShowHelp || RenxHud.CanvasNotice!=None ||
+		RenxHud.CanvasPrompt!=None || (Item==None && Mounted==None))
+		return;
+	if(Item!=None)
+	{
+		if(Pawn(Item.Owner)==None || Pawn(Item.Owner).Controller==None)
+			return;
+		First = Item.GetWeaponTips();
+		Second = Item.GetWeaponSecondaryTips();
+	}
+	else
+	{
+		First = Mounted.GetWeaponTips();
+		Second = Mounted.GetWeaponSecondaryTips();
+	}
+	if(First=="" && Second=="")
+		return;
+	S = FMin(GetScale(),Canvas.SizeX/1050.0);
+	W = FMin(Canvas.SizeX*0.37,452*S);
+	H = (First!="" && Second!="") ? 43*S : 25*S;
+	Y = Canvas.SizeY-43*CommandScale()-H+(LayoutVerticalOffset-LayoutVerticalSafeZone)*GetScale();
+	if(RightX-LeftX<175*S)
+	{
+		// Large safe zones can close the gap between the lower panels entirely.
+		Y = Canvas.SizeY-(205+LayoutVerticalSafeZone-LayoutVerticalOffset)*GetScale()-H;
+		LeftX = 0;
+		RightX = Canvas.SizeX;
+	}
+	W = FMin(W,RightX-LeftX);
+	X = FClamp((Canvas.SizeX-W)*0.5+LayoutHorizontalOffset*GetScale(),LeftX,RightX-W);
+	DrawPanel(X,Y,W,H,PanelColor);
+	if(First!="")
+	{
+		Tint = Item!=None ? Item.GetTipsColor() : Mounted.GetTipsColor();
+		DrawTextAt(StripMarkup(First),X+W*0.5,Y+3*S,HintColor(Tint),0.49*S,1,W-12*S);
+		Y += 18*S;
+	}
+	if(Second!="")
+	{
+		Tint = Item!=None ? Item.GetSecondTipsColor() : Mounted.GetSecondTipsColor();
+		DrawTextAt(StripMarkup(Second),X+W*0.5,Y+3*S,HintColor(Tint),0.49*S,1,W-12*S);
+	}
+}
+
+function Color HintColor(LinearColor Tint)
+{
+	return MakeColor(byte(255*FClamp(Tint.R,0,1)),byte(255*FClamp(Tint.G,0,1)),
+		byte(255*FClamp(Tint.B,0,1)),byte(255*FClamp(Tint.A,0,1)));
 }
 
 function DrawVital(float X, float Y, float W, int Value, int Total, string Caption, bool bHealth)
@@ -1582,35 +1647,61 @@ function DrawAbilityStatus(Rx_Pawn Infantry, float X, float Y, float W)
 	local Rx_InventoryManager IM;
 	local Rx_Weapon HeldWeapon;
 	local Rx_WeaponAbility Ability;
-	local float S, Progress;
-	local Color TeamColor;
-	local string AbilityName;
+	local UDKPlayerInput InputDevice;
+	local float S, Progress, Duration, Remaining;
+	local Color TeamColor, IconColor;
+	local string Key, Status;
+	local bool bReady;
 
-	IM=Rx_InventoryManager(Infantry.InvManager);
-	HeldWeapon=Rx_Weapon(Infantry.Weapon);
+	IM = Rx_InventoryManager(Infantry.InvManager);
+	HeldWeapon = Rx_Weapon(Infantry.Weapon);
 	if(IM==None)
 		return;
-	if(HeldWeapon!=None && HeldWeapon.AttachedWeaponAbility!=None)
-		Ability=HeldWeapon.AttachedWeaponAbility;
+	if(Rx_WeaponAbility(HeldWeapon)!=None)
+		Ability = Rx_WeaponAbility(HeldWeapon);
+	else if(HeldWeapon!=None && HeldWeapon.AttachedWeaponAbility!=None)
+		Ability = HeldWeapon.AttachedWeaponAbility;
 	else
-		Ability=IM.GetIndexedAbility(0);
-	if(Ability==None || Ability.MaxCharges<=0 || !Ability.bShouldBeVisible())
+		Ability = IM.GetIndexedAbility(0);
+	if(Ability==None || Ability.MaxCharges<=0 || Ability.Owner==None || !Ability.bShouldBeVisible())
 		return;
-	S=GetScale();
-	X -= 81*S;
-	Progress = Ability.GetRechargeTiming();
-	if(Ability.bSingleCharge)
-		Progress = 1-Progress;
-	TeamColor=Infantry.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
-	DrawPanel(X+W-124*S,Y-42*S,124*S,36*S,PanelColor);
-	DrawAccent(X+W-124*S,Y-42*S,124*S,2*S,TeamColor);
+
+	// Mirror the two SDK timers. The delay runs before the recharge timer.
+	Duration = Ability.RechargeRate*Ability.Vet_RechargeSpeedMult[Clamp(Ability.VRank,0,9)];
+	if(Ability.IsTimerActive('RechargeTimer'))
+		Remaining = Ability.GetRemainingTimeForTimer('RechargeTimer');
+	else if(Ability.IsTimerActive('SetRechargeTimer'))
+		Remaining = Duration+Ability.GetRemainingTimeForTimer('SetRechargeTimer');
+	bReady = Ability==HeldWeapon || Ability.bCanBeSelected();
+	Progress = FClamp(Ability.CurrentCharges/Ability.MaxCharges,0,1);
+	if(Ability.bSingleCharge && Remaining>0)
+		Progress = 1.0-FClamp(Remaining/FMax(0.01,Duration+Ability.RechargeDelay),0,1);
+	if(!bReady && Remaining>0)
+		Status = FCeil(Remaining)$"s";
+	else if(bReady && Infantry==RenxHud.PlayerOwner.Pawn)
+	{
+		InputDevice = UDKPlayerInput(RenxHud.PlayerOwner.PlayerInput);
+		if(InputDevice!=None)
+			Key = InputDevice.GetUDKBindNameFromCommand(Ability.AssignedSlot==0 ? "GBA_ToggleAbility" : "GBA_ToggleAltAbility");
+		if(Key!="" && !(Key ~= "None"))
+			Status = "["$Caps(Key)$"]";
+	}
+	S = GetScale();
+	X += W-222*S;
+	Y -= 45*S;
+	TeamColor = Infantry.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
+	IconColor = ColorWhite;
+	if(!bReady)
+		IconColor.A = 135;
+	DrawPanel(X,Y,136*S,40*S,PanelColor);
+	DrawAccent(X,Y,136*S,2*S,TeamColor);
 	if(Ability.WeaponIconTexture!=None)
-		DrawTextureFit(Ability.WeaponIconTexture,X+W-120*S,Y-38*S,29*S,27*S,ColorWhite);
-	AbilityName=Left(Caps(Ability.GetDisplayName()),15);
-	DrawTextAt(AbilityName,X+W-5*S,Y-38*S,ColorWhite,0.34*S,2,82*S);
+		DrawTextureAspect(Ability.WeaponIconTexture,X+4*S,Y+5*S,30*S,30*S,IconColor);
+	DrawTextAt(Caps(Ability.GetDisplayName()),X+39*S,Y+3*S,ColorWhite,0.35*S,0,92*S);
+	DrawTextAt(Status,X+39*S,Y+16*S,NeutralColor,0.41*S,0,52*S);
 	DrawTextAt(int(Ability.CurrentCharges)$"/"$int(Ability.MaxCharges),
-		X+W-5*S,Y-25*S,TeamColor,0.38*S,2);
-	DrawBar(X+W-87*S,Y-14*S,80*S,5*S,Progress,1,TeamColor);
+		X+131*S,Y+16*S,TeamColor,0.41*S,2,38*S);
+	DrawBar(X+39*S,Y+32*S,92*S,5*S,Progress,1,TeamColor);
 }
 
 function DrawVehicleStatus(Rx_Vehicle Vehicle, float X, float Y, float W)
