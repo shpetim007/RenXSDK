@@ -10,16 +10,19 @@ var string Spectators, ScoreKey;
 function string PlayerArea(Rx_GRI GRI, Rx_PRI Member)
 {
 	local Actor Candidate;
+	local Pawn MemberPawn;
 	local RxIfc_SpotMarker Closest;
 	local float Dist, Best;
 
-	if(Member.MyTaggedPawn==None)
+	// The server only replicates MyTaggedPawn to other clients.
+	MemberPawn = Member.GetMyPawn();
+	if(MemberPawn==None)
 		return "";
 	foreach GRI.SpottingArray(Candidate)
 	{
 		if(Candidate==None || RxIfc_SpotMarker(Candidate)==None)
 			continue;
-		Dist = VSizeSq(Candidate.Location-Member.MyTaggedPawn.Location);
+		Dist = VSizeSq(Candidate.Location-MemberPawn.Location);
 		if(Closest==None || Dist<Best)
 		{
 			Best = Dist;
