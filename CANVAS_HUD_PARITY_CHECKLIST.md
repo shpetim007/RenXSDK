@@ -1,9 +1,80 @@
 # Renegade X Canvas HUD parity checklist
 
-Reference screenshots: `UDKGame/Screenshots/Win64/comparison`
+## Current SDK review
 
-Implementation strategy: batch source changes first, then compile and perform
-runtime comparison passes to minimize UDK startup/build cycles.
+Use [the overlay](README.md) for the August 2026 SDK. The [migration
+notes](CANVAS_HUD_MIGRATION.md) explain renderer selection and layout
+profiles. Separate guides cover the [main menu](CANVAS_MAIN_MENU_PARITY.md)
+and [pause menu](CANVAS_PAUSE_MENU_PARITY.md).
+
+### Checks in Win64
+
+- [x] Capture the running HUD, Tab, M, death, respawn, vote, vehicle and
+  match results screens. Compare with the six `old_` captures for normal
+  play, the lower strip, voting, two overviews and match results.
+- [x] Check GDI and Nod colours, health, armour type, veterancy,
+  inventory, ability timers, seats and the bound driver lock prompt.
+- [x] Toggle the compact score panel. Check team details and the clock
+  crossing a minute boundary with the tactical map open.
+- [x] Keep the vote separate from the rank, server announcements and
+  chat. Check wrapping, notification queuing and returning to the
+  previous screen after dismissing a notice.
+- [x] Open the rotating minimap and tactical overview on Field. Check the
+  Silo, terrain registration, player direction, team membership, live
+  counts and base strips. Check the fallback grid on Multiplayer Test.
+- [x] Review the roster range, scrolling and separate counts for infantry,
+  spies, epic characters, vehicles and special vehicles. Check a spectator
+  view with both teams.
+- [x] Exercise the commander and vote menus, help, radio, purchase
+  terminal and the post-match ballot including a ninth map. Check pause
+  from results and return to the same board.
+- [x] Change the next respawn class, wait for spawn and check input
+  recovery. Check multiplayer messages, spectator HUD and an actual
+  server-controlled donation with two clients on one machine.
+- [x] Save a different HUD renderer and travel. Check the Scaleform HUD,
+  map, score and pause views. Verify the original Scaleform front end
+  and both purchase terminal options.
+
+### Reproduce the comparison
+
+1. Run a Win64 skirmish on a registered map. Vary the HUD scale from 75%
+   to 125%. Use M for the overview and Tab for scores with default
+   bindings. Hold the overview open with a large team. Use the wheel or
+   Page Up and Page Down to reach the last player.
+2. Check a player on each side and a spectator. Open pause, switch tabs,
+   cancel a prompt and resume. Check that gameplay input works again.
+3. Repeat on a local server with another human player. Exchange messages
+   and try an individual donation before and after the two-minute limit.
+4. At match end, scroll the roster and the map ballot separately. Select
+   a map by clicking or using the arrow keys and Space or controller A.
+   Use Enter for chat. Check the next map when the server closes voting.
+5. Select Scaleform under **Settings → Interface → HUD and menus** and
+   travel again. Use `SetCanvasHUD true` in the console and reload to
+   return to Canvas.
+
+### Test limits
+
+Tests used real game processes with scripted input. Rare states including
+specific class totals, ballots, alerts and ability timers used controlled
+test data. The Survival HUD ran with a test level and simulated wave data.
+An authored DEF map, production services and remote server transitions
+remain unverified. The old captures span different maps, modes and player
+counts. The review compared placement, behavior and readability. It did
+not measure pixel identity or a frame-rate gain.
+
+Windowed checks included 640×480, 4:3, 16:10, 16:9 and wide layouts.
+The laptop capped the window size. Higher-resolution checks used 1920×1080
+and 2560×1440 Canvas render targets displayed within the window. Verify
+native fullscreen output and map materials on a larger display before
+release. Use Win64 on this setup. Win32 also ran out of address space
+loading the menu in the unmodified SDK.
+
+## Earlier SDK work log
+
+The remaining sections record development on the previous SDK. Their
+pending tests, paths and measurements describe those earlier passes.
+The current results above supersede them. Original comparison captures
+were kept locally under `UDKGame/Screenshots/Win64/comparison`.
 
 ## 0. Integration safety
 

@@ -1,86 +1,103 @@
-# Renegade X Canvas HUD
+# Renegade X Canvas HUD and menus
 
-This source patch adds a native UE3 Canvas HUD alongside the original
-Scaleform gameplay HUD. The Canvas implementation includes the normal player
-HUD, minimap, tactical map, scoreboard, messages, votes, death/spectator
-presentation, endgame UI, and the Survival wave extension. Scaleform
-front-end, pause, settings, and purchase-terminal screens remain unchanged.
+Run the main menu, pause menu, and in-game HUD on UE3 Canvas. The original
+Scaleform UI remains selectable. The purchase terminal has its own setting.
 
-## Select the gameplay HUD
+This branch targets the August 2026 Totem Arts SDK snapshot. The repository
+also contains older SDK files. **Apply only the overlay** listed in
+[tools/canvas-files.json](tools/canvas-files.json). Keep your SDK's engine,
+maps, packages, Scaleform classes, and assets in place.
 
-The distributed default is in `UDKGame\Config\DefaultRenegadeX.ini`:
+## Install from a checkout
+
+Use PowerShell in the root of this checkout with Python 3.9 or later.
+Set `$sdk` to a backup or working copy of the SDK directory that contains
+`Binaries`, `Development` and `UDKGame`.
+
+```powershell
+$sdk = 'C:\Games\SdkRenX\SVNRenX'
+python tools\canvas.py check $sdk
+python tools\canvas.py install $sdk
+```
+
+The installer checks the original file hashes and accepts files that already
+match the overlay. A missing or edited source stops the install before any
+file is written. If you have local changes, keep them and merge the
+[patch against a clean SDK](#prepare-a-handoff) with your development tree.
+
+For an overlay ZIP, extract the `Development` and `UDKGame` directories
+directly into a clean copy of the matching SDK. ZIP extraction skips the
+installer's conflict checks. The repository's **Code → Download ZIP**
+contains unrelated files and is unsuitable as an overlay.
+
+## Build and run
+
+Close the game and editor, then rebuild the UnrealScript packages. Keep the
+original GFx assets installed for the fallback renderer and shared game data.
+
+```powershell
+$udk = Join-Path $sdk 'Binaries\Win64\UDK.exe'
+$build = Start-Process -FilePath $udk -WorkingDirectory $sdk -WindowStyle Hidden -ArgumentList 'make -full -unattended -nopause -log=CanvasBuild.log' -PassThru -Wait
+if ($build.ExitCode -ne 0) { throw 'Check UDKGame\Logs\CanvasBuild.log' }
+Start-Process -FilePath $udk -WorkingDirectory $sdk -ArgumentList 'RenX-MenuMap -windowed -ResX=1280 -ResY=720 -nosteam -dx9'
+```
+
+Use **Win64** for playtesting. The unmodified Win32 SDK ran out of address
+space loading the menu map on the test machine. The stock build also reports
+two warnings in `Rx_Hud_Button.uc` for a missing button material.
+
+### If the skirmish list is empty
+
+The menu reads the SDK's registered map providers. Some SDK copies include
+the multiplayer test level without its provider. If the level exists, this
+optional command registers it without replacing an existing INI.
+
+```powershell
+$level = Join-Path $sdk 'UDKGame\Content\Maps\RenX\CNC-TestMap_MP.udk'
+$provider = Join-Path $sdk 'UDKGame\Config\CNC-TestMap_MP.ini'
+if ((Test-Path -LiteralPath $level) -and !(Test-Path -LiteralPath $provider)) {
+    Copy-Item -LiteralPath .\tools\examples\CNC-TestMap_MP.ini -Destination $provider
+}
+```
+
+Restart the game and choose **Skirmish → Multiplayer Test**. The test map
+lacks a terrain image, so its radar uses a grid. Install matching maps and
+their own provider INIs to test authored terrain. The overlay contains no
+maps or cooked game content.
+
+## Switch renderers
+
+In Canvas, open **Settings → Interface → HUD and menus**, choose
+**Canvas** or **Scaleform**, and apply. The new selection takes effect
+when the next map or menu loads. You can also use the console command
+`SetCanvasHUD true` or `SetCanvasHUD false` with either renderer.
+
+For a local override, close the game and set this entry in
+`UDKGame\Config\UDKRenegadeX.ini`. The distributed default lives in
+`DefaultRenegadeX.ini`.
 
 ```ini
 [RenX_Game.Rx_HUD_Config]
 bUseCanvasHUD=true
 ```
 
-Set `bUseCanvasHUD=false` to use the original Scaleform/GFx gameplay HUD.
-The selection is read when the HUD is created, normally on map load.
+The [migration notes](CANVAS_HUD_MIGRATION.md) describe layout overrides,
+the [gameplay checklist](CANVAS_HUD_PARITY_CHECKLIST.md), and test coverage.
+The [main menu](CANVAS_MAIN_MENU_PARITY.md) and
+[pause menu](CANVAS_PAUSE_MENU_PARITY.md) guides cover controls and limits.
 
-An existing SDK install may already have a generated
-`UDKGame\Config\UDKRenegadeX.ini`. Change the same setting there for a local
-test, or regenerate the UDK config files after changing the distributed
-default.
+## Prepare a handoff
 
-## Customize the Canvas HUD
+Create a source ZIP from the checkout or generate a unified diff against
+a separate, clean SDK. Both operations use only the manifest and require
+new output filenames. The pull request compares the branch with the older
+repository baseline. For integration into the SDK, use the SDK-based diff.
 
-Canvas layout settings live under `[RenX_Game.Rx_HUD_CanvasConfig]`. The base
-values affect every resolution and map:
-
-```ini
-[RenX_Game.Rx_HUD_CanvasConfig]
-BaseGlobalScale=1.0
-BaseHorizontalOffset=0.0
-BaseVerticalOffset=0.0
-BaseHorizontalSafeZone=0.0
-BaseVerticalSafeZone=0.0
-BaseMinimapScale=1.0
-BaseMessageScale=1.0
-BaseScoreboardScale=1.0
-BaseOverviewScale=1.0
+```powershell
+python -B -m unittest discover -s tools
+python tools\canvas.py zip RenX-Canvas-Overlay.zip
+python tools\canvas.py patch 'C:\Games\CleanSDK\SVNRenX' RenX-Canvas.patch
 ```
 
-Scale values are multipliers. Offsets and safe zones use reference pixels at
-1280x720 and scale with screen height. Positive offsets move the HUD right or
-down. Safe zones move edge-anchored UI inward.
-
-Overrides are layered in this order: matching aspect ratio, exact resolution,
-then map. All matching entries are cumulative. A missing or zero multiplier
-means "do not change this multiplier"; offsets and safe zones are additive.
-
-```ini
-+AspectRatioOverrides=(ProfileName="Ultrawide",MinAspectRatio=2.20,MaxAspectRatio=4.00,GlobalScale=0.92,HorizontalSafeZone=24.0)
-+ResolutionOverrides=(ProfileName="Small 720p",ResolutionX=1280,ResolutionY=720,MessageScale=0.92,ScoreboardScale=0.95)
-+MapOverrides=(ProfileName="Field",MapName="CNC-Field",MinimapScale=1.05,HorizontalOffset=0.0,VerticalOffset=0.0)
-```
-
-Put settings intended for everyone in `DefaultRenegadeX.ini`, using the `+`
-prefix shown above for array entries. Put local tuning in the generated
-`UDKGame\Config\UDKRenegadeX.ini`; in that generated file, omit the `+` prefix
-(`AspectRatioOverrides=(...)`). An already-generated local config may need to
-be updated or regenerated before new defaults take effect. Layout is resolved
-again when the screen resolution or map changes.
-
-## Install
-
-1. Back up the target SDK.
-2. Extract this ZIP beside the target `RenXSDK` folder and merge/overwrite the
-   included files. The archive already has `RenXSDK` as its root.
-3. Delete these stale compiled script packages if present:
-
-   - `RenXSDK\UDKGame\Script\RenX_Game.u`
-   - `RenXSDK\UDKGame\Script\RenX_Coop.u`
-   - `RenXSDK\UDKGame\Script\RenX_Extra.u`
-   - `RenXSDK\UDKGame\Script\RenX_ExampleMutators.u`
-
-4. From the target `RenXSDK` folder, rebuild:
-
-   ```powershell
-   .\Binaries\Win64\UDK.exe make -unattended -nopause
-   ```
-
-Do **not** delete the GFx/Scaleform classes or `.upk` assets. They are required
-by the original gameplay HUD and by non-gameplay menus. This patch is intended
-for the same Renegade X SDK revision because `Rx_HUD.uc` and
-`Rx_Controller.uc` are whole-file replacements.
+Run `git apply --check <path-to-patch>` from the root of the target tree
+before applying the patch. A newer SVN revision may need a manual merge.

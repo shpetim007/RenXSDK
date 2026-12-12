@@ -1,71 +1,85 @@
-# Canvas Main Menu Parity Checklist
+# Canvas main menu
 
-Scope: replace `Rx_GFXFrontEnd` and its `Rx_GFxFrontEnd_*` Scaleform views with Canvas. Visual references are in `UDKGame/Screenshots/Win64`.
+Start `RenX-MenuMap` with [Canvas enabled](README.md#switch-renderers).
+The menu uses the SDK scene, logo, menu sounds, version and local player name.
+The game creates `Rx_HUD_CanvasFrontEnd` in place of starting the GFx front-end
+movie. The Scaleform setting still opens the original movie.
 
-Legend: `[x]` implemented, `[-]` partial, `[ ]` not yet migrated.
-
-## Shared shell
-
-- [-] Full-screen front-end presentation: Canvas shell, mouse cursor, keyboard navigation, and exit confirmation exist; match the reference's horizontal top navigation, logo treatment, background visibility, profile, release/version, and subtitles.
-- [x] Canvas input reaches the menu once per key press.
-- [x] Direct IP text entry and `open <address>` action.
-- [ ] Front-end error, version-out-of-date, download-progress, password, and confirmation dialogs (`Rx_GFXFrontEnd.uc`, `Rx_GFxFrontEnd_Dialog.uc`, `Rx_GFxFrontEnd_ExitDialog.uc`).
-- [ ] Front-end music/Jukebox controls and profile/login presentation.
-
-Reference: `main-menu-welcome-screen.jpg`.
-
-## Multiplayer
-
-Reference: `main-menu-multiplayer-online.jpg`; source: `Rx_GFxFrontEnd_Multiplayer.uc`.
-
-- [ ] Online/local mode tabs.
-- [-] Server query lifecycle: Canvas refresh, ping completion, incremental list updates, empty/loading/error states exist; local-query mode is still absent.
-- [-] Scrollable server list: map name, server name, players, ping, lock marker, selected row exist; sorting, thumbnails, game mode, ranked/favourite markers remain.
-- [x] Selected-server detail panel: map, player/time/mine/vehicle limits, crates, auto-balance, password, and ranked values.
-- [-] Join selected server and a Canvas password prompt for locked servers; no failed-password/error handling yet.
-- [-] Enter-IP join path (Canvas address entry supports IP/hostname and an optional query string; no separate validation yet).
-- [ ] Browser filters: gameplay preset, player capacity, free slots, password, ranked, geographic regions, maps/game filters.
-- [ ] Host flow: name/password/IP/max players, dedicated/autorestart/quickmatch/tracking, team controls, map/game rules, launch.
+Click the top navigation, or use directional keys and Enter. Esc backs out
+of the current page or prompt. Exit requires confirmation. Extras scrolls
+the credits from the SDK and offers a link to Totem Arts. The front end
+reads returned connection errors and shows an update notice when the SDK
+reports a version mismatch.
 
 ## Skirmish
 
-Reference: `main-menu-skirmish-map.jpg`; source: `Rx_GFxFrontEnd_Skirmish.uc`.
+1. Choose a mode and a map. The list uses registered providers filtered by
+   mode prefix. The preview, player recommendations and features depend on
+   the map metadata. [Register a test map](README.md#if-the-skirmish-list-is-empty)
+   if the SDK has no providers.
+2. Press Tab or Y to move between **Map** and **Game**. Set both teams'
+   size, difficulty, tactic and attack strength. Choose a starting team and
+   credits, time and vehicle limits, mine limit, friendly fire, repairs and
+   match end conditions.
+3. Click **Launch** or press F10 or Start. The player occupies a slot on
+   the chosen team. Random team selection happens before counting bots.
 
-- [-] Launch path (currently fixed CNC-Field/default bots only).
-- [ ] Map/Game tabs and game-mode selector.
-- [ ] Scrollable map list with map image and map metadata: size, style, recommended players, air vehicles, tech buildings, base defences.
-- [ ] GDI/Nod bot class, tactic, attack strength, and count settings.
-- [ ] Starting team and starting credits.
-- [ ] Time, mine, and vehicle limit steppers.
-- [ ] Friendly fire, repair buildings, base destruction, end-game pedestal, and time-limit-expiry checkboxes.
-- [ ] Persist/reload `Rx_UIDataProvider_MapInfo` skirmish configuration and build the exact launch URL used by `LaunchSkirmishGame()`.
+The first visit reads the provider defaults. Canvas saves choices by map in
+`UDKMenu.ini`. It uses the SDK's travel parameters including the original
+spellings of `GDIAttackingStrengh`, `NodAttackingStrengh` and
+`HasEndGamePedistal`. Like the original menu, it saves the tactic selection
+and sends attack strength. The game mode decides which rules it honors.
 
-## Settings (shared with pause)
+## Multiplayer
 
-Reference: `pause-settings-video.jpg`, `pause-settings-audio.jpg`, `pause-settings-input.jpg`, `pause-settings-interface.jpg`; sources: `Rx_GFxFrontEnd_Settings.uc`, `Rx_GFxPauseMenu_SettingsMenu.uc`, `Rx_SystemSettingsHandler.uc`.
+| Task | Controls and behavior |
+| --- | --- |
+| Find a game | Choose **Online** for the SDK query service or **Local** for LAN announcements. Refresh with F5. The refresh button changes to Cancel while a query is active. |
+| Compare servers | Click column headers to sort. Select a row to see its map and rules. Use the wheel, page keys or scrollbar to browse the list. Press F or X to toggle a favourite. |
+| Narrow the list | Space or Y opens filters for mode, map, capacity, free slots, password, ranked status, region label, registered maps and favourites. Region text comes from the listing. |
+| Join | Double-click a row or use **Join**. A locked server asks for its password. Direct connect also supports spectating. |
+| Enter an address | Press I or select **Enter IP**. Enter an IPv4 address, `localhost` or a dotted DNS name with an optional port. The separate password field is masked. Enter travel options through the game's console if needed. |
+| Host locally | Choose a map, maximum players, time, starting credits, team preference and join balancing. Set an optional password. Confirm **Start** to open a LAN listen server. |
 
-- [-] Shared Canvas component and tab layout exist.
-- [x] Resolution, anti-aliasing, graphics bucket, brightness, FOV, FPS cap, VSync, motion blur, dynamic lights/shadows, and ambient occlusion. Hardware PhysX is globally disabled and deliberately not exposed.
-- [-] Video remaining: screen mode, texture filtering/detail, detail/character/effects/shadow LOD, gore, light-environment/composite/directional lighting, bloom/DoF/threshold, lens flares, distortion/particle drop, static/dynamic decals, frame smoothing, D3D10/D3D9 MSAA.
-- [-] Audio: SFX/music/ambiance/dialogue/EVA volume implemented.
-- [ ] Audio remaining: OpenAL, hit sounds, autoplay, kill sound selection/preview, complete music playlist/player controls.
-- [-] Input: mouse sensitivity/smoothing, invert Y, weapon hand, tank reverse, ADS/crouch/sprint toggles, team-name colors implemented.
-- [ ] Input remaining: gamepad sensitivity and scrollable primary/secondary key-binding editor.
-- [-] Interface: HUD scale and visibility flags, PT scene/menu, Canvas HUD, and radio list mode implemented.
-- [ ] Interface remaining: beacon/crosshair selectors and custom radio command pages/bindings.
-- [-] Canvas video Save and Reset Defaults actions plus an apply confirmation and 15-second resolution keep/revert prompt are implemented. Dropdown popup lists, slider dragging, full apply/back/discard behavior, and complete persistence parity remain.
+Host runs the game and server in one process. Dedicated server startup,
+binding, advertising, tracking and restart policy stay with the SDK's
+server tools and configuration. The legacy widget declarations for those
+options do not implement a dedicated server launcher.
 
-## Extras and exit
+## Shared settings
 
-Source: `Rx_GFxFrontEnd_Extras.uc`, `Rx_GFXFrontEnd.uc`.
+[Pause](CANVAS_PAUSE_MENU_PARITY.md) and the front end use the same editor.
+Change tabs with Tab or Y. Click or use directional keys to edit fields.
+Page Up and Page Down move through advanced pages. Drag sliders or adjust
+them one step at a time. **Defaults** stages changes on the selected tab.
 
-- [-] About text/status exists.
-- [ ] Credits/developer content, links, and all Extras actions.
-- [-] Exit command exists.
-- [ ] Exit confirmation dialog and cancel/focus behavior.
+| Tab | Controls |
+| --- | --- |
+| Video | Resolution, screen mode, preset, anti-aliasing, filtering, brightness, VSync, D3D9 MSAA and three pages of quality, lighting, post effects, decals, gore, FOV, frame rate and hardware PhysX preferences |
+| Audio | Five volume groups, hit sounds, kill sound selection and preview, autoplay, track selection and jukebox playback |
+| Input | Mouse and controller sensitivity, smoothing, inversion, handedness, reverse steering, aiming and movement toggles, primary and secondary bindings with conflict handling |
+| Interface | HUD scale, visible panels, basic tips, team colours, purchase terminal and its scene, beacon and crosshair styles, radio and HUD renderer |
 
-## Verification pass
+Choose **Custom** under Radio commands to edit the Ctrl, Alt and Ctrl + Alt
+pages. The SDK hides the old Direct3D 10 selector and disables the hardware
+OpenAL control. Canvas leaves these out.
 
-- [ ] Compare 16:9, 16:10, ultrawide, and 720p/1080p/1440p layout against reference captures.
-- [ ] Mouse hover/focus, keyboard/gamepad navigation, scrolling, disabled states, and tooltips.
-- [ ] Verify no `Rx_GFxFrontEnd` movie starts from `Rx_Game_MainMenu.StartMatch()`.
+**Apply**, F10 or Start saves edits. Back with unsaved changes opens a
+discard prompt. A display change has a 15-second keep/revert test that
+continues while the game is paused. Hardware PhysX takes effect on restart
+where supported. Changing HUD and menus takes effect at the next level load.
+
+## Verification
+
+- Launched a skirmish from the menu, checked both team sizes and the game
+  timer, reloaded per-map settings and returned to the menu.
+- Checked browser updates and sorting with sample rows. Hosted a listen
+  game and joined a password-protected game on the same machine. The LAN
+  list test replayed the host's announcement on loopback. A separate test
+  checked the error shown after a rejected join.
+- Exercised desktop and controller key paths, menu input, audio playback,
+  staged changes, binding conflicts, configuration persistence, display
+  rollback and the renderer switch.
+- Used controlled inputs for download progress. Public discovery, live
+  version responses, Steam login, physical controllers and broadcast
+  discovery between separate machines still need field testing.
