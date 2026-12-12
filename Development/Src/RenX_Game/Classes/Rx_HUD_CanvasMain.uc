@@ -24,6 +24,7 @@ struct CanvasHUDMessage
 
 struct OverviewCountRow
 {
+	var class UnitType;
 	var string Label;
 	var int Count;
 };
@@ -493,6 +494,13 @@ function DrawRosterPanel(float X, float Y, float W, float H)
 	Canvas.DrawBox(W,H);
 }
 
+function string OverviewRosterTitle(string Title)
+{
+	if(OverviewPlayers>OverviewRows)
+		Title $= "    "$string(FirstOverviewRow+1)$"-"$Min(FirstOverviewRow+OverviewRows,OverviewPlayers)$" / "$OverviewPlayers;
+	return Title;
+}
+
 function DrawSpectatorRoster(float X, float Y, float W, float H)
 {
 	local float S, RowH, RowY;
@@ -512,7 +520,7 @@ function DrawSpectatorRoster(float X, float Y, float W, float H)
 	FirstOverviewRow = Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
 	DrawRosterPanel(X,Y,W,H);
 	DrawAccent(X,Y,W,2*S,NeutralColor);
-	DrawTextAt("SPECTATOR  /  BOTH TEAMS",X+W*0.5,Y+6*S,NeutralColor,0.52*S,1,W-12*S);
+	DrawTextAt(OverviewRosterTitle("SPECTATOR  /  BOTH TEAMS"),X+W*0.5,Y+6*S,NeutralColor,0.52*S,1,W-12*S);
 	DrawAccent(X,Y+27*S,W,S,NeutralColor);
 	DrawTextAt("PLAYER",X+8*S,Y+31*S,ColorWhite,0.43*S,0);
 	DrawTextAt("SCORE",X+W*0.68,Y+31*S,ColorWhite,0.43*S,2,W*0.2);
@@ -556,7 +564,6 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 	DrawRosterPanel(X,Y,W,H);
 	C=RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
 	DrawAccent(X,Y,W,3*S,C);
-	DrawTextAt("TEAM PLAYER TABLE",X+W*0.5,Y+7*S,C,0.52*S,1);
 	DrawAccent(X,Y+27*S,W,1*S,C);
 	DrawTextAt("PLAYER",X+6*S,Y+30*S,C,0.42*S,0);
 	DrawTextAt("$",X+W*0.43,Y+30*S,C,0.42*S,2);
@@ -596,6 +603,8 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 	}
 	OverviewPlayers = Row;
 	FirstOverviewRow = Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
+	C = RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
+	DrawTextAt(OverviewRosterTitle("TEAM PLAYER TABLE"),X+W*0.5,Y+7*S,C,0.52*S,1,W-12*S);
 }
 
 function bool OverviewKey(name Key)
@@ -609,7 +618,7 @@ function bool OverviewKey(name Key)
 	if(Key!='PageUp' && Key!='PageDown' && Key!='MouseScrollUp' && Key!='MouseScrollDown')
 		return false;
 	if(OverviewPlayers<=OverviewRows)
-		return false;
+		return true;
 	Direction = (Key=='PageUp' || Key=='MouseScrollUp') ? -1 : 1;
 	Page = (Key=='PageUp' || Key=='PageDown') ? OverviewRows : 1;
 	FirstOverviewRow = Clamp(FirstOverviewRow+Direction*Page,0,OverviewPlayers-OverviewRows);
@@ -619,8 +628,8 @@ function bool OverviewKey(name Key)
 function DrawOverviewCountTables(float X, float Y, float CharacterW, float VehicleW, float H, float Gap)
 {
 	RefreshOverviewCountRows();
-	DrawOverviewCountTable(X,Y,CharacterW,H,"CHARACTER OVERVIEW",CachedCharacterRows);
-	DrawOverviewCountTable(X+CharacterW+Gap,Y,VehicleW,H,"VEHICLE OVERVIEW",CachedVehicleRows);
+	DrawOverviewCountTable(X,Y,CharacterW,H,CharacterW<145*GetScale() ? "CHARACTERS" : "CHARACTER OVERVIEW",CachedCharacterRows);
+	DrawOverviewCountTable(X+CharacterW+Gap,Y,VehicleW,H,VehicleW<122*GetScale() ? "VEHICLES" : "VEHICLE OVERVIEW",CachedVehicleRows);
 }
 
 function RefreshOverviewCountRows()
@@ -638,107 +647,83 @@ function RefreshOverviewCountRows()
 	NextOverviewCountRefreshTime=RenxHud.WorldInfo.TimeSeconds+0.5;
 }
 
+function AddOverviewCountRow(out array<OverviewCountRow> Rows, string Caption, optional class UnitType)
+{
+	local OverviewCountRow Row;
+	Row.Label = Caption;
+	Row.UnitType = UnitType;
+	Rows.AddItem(Row);
+}
+
 function BuildOverviewCountRows(out array<OverviewCountRow> CharacterRows,
 	out array<OverviewCountRow> VehicleRows)
 {
 	local Rx_MapInfo MI;
-	local OverviewCountRow Row;
-	local class<Rx_FamilyInfo> FamilyClass;
+	local Rx_PRI Member;
+	local PlayerReplicationInfo PRI;
+	local class<Rx_FamilyInfo> FamilyClass, EpicClass;
 	local class<Rx_Vehicle_PTInfo> PTClass;
-	local class<Rx_Vehicle> VehicleClass;
-	local int I, TeamIndex, SpyCount;
+	local class ActiveClass;
+	local int I, N, TeamIndex, SpyRow, SpecialRow;
+	local bool bGDI;
 
-	if(MapRenderer==None || MapRenderer.MapInfo==None)
+	if(MapRenderer==None || MapRenderer.MapInfo==None || RenxHud.WorldInfo.GRI==None)
 		return;
-	MI=MapRenderer.MapInfo;
-	TeamIndex=RenxHud.PlayerOwner.GetTeamNum();
-	if(TeamIndex==TEAM_GDI)
+	MI = MapRenderer.MapInfo;
+	TeamIndex = RenxHud.PlayerOwner.GetTeamNum();
+	bGDI = TeamIndex==TEAM_GDI;
+	EpicClass = bGDI ? class'Rx_FamilyInfo_GDI_Sydney_Suit' : class'Rx_FamilyInfo_Nod_Raveshaw_Mutant';
+
+	// Respect the map's custom catalogues. Keep one Epic row even on maps
+	// that list the special family as a normal purchase.
+	N = bGDI ? MI.GDIInfantryArray.Length : MI.NodInfantryArray.Length;
+	for(I=0; I<N; ++I)
 	{
-		for(I=0;I<MI.GDIInfantryArray.Length;++I)
+		FamilyClass = bGDI ? MI.GDIInfantryArray[I] : MI.NodInfantryArray[I];
+		if(FamilyClass!=None && FamilyClass!=EpicClass && CharacterRows.Find('UnitType',FamilyClass)<0)
+			AddOverviewCountRow(CharacterRows,FamilyClass.default.UIString,FamilyClass);
+	}
+	AddOverviewCountRow(CharacterRows,"Epic",EpicClass);
+	SpyRow = CharacterRows.Length;
+	AddOverviewCountRow(CharacterRows,"Spies");
+
+	N = bGDI ? MI.GDIVehicleArray.Length : MI.NodVehicleArray.Length;
+	for(I=0; I<N; ++I)
+	{
+		PTClass = bGDI ? MI.GDIVehicleArray[I] : MI.NodVehicleArray[I];
+		if(PTClass!=None && PTClass.default.VehicleClass!=None &&
+			VehicleRows.Find('UnitType',PTClass.default.VehicleClass)<0)
+			AddOverviewCountRow(VehicleRows,PTClass.default.VehicleClass.default.UIString,PTClass.default.VehicleClass);
+	}
+	SpecialRow = VehicleRows.Length;
+	AddOverviewCountRow(VehicleRows,"Special");
+
+	// GetPawnClass matches the SDK overview. A driver contributes to the
+	// vehicle total once, without adding a second entry for their infantry.
+	foreach RenxHud.WorldInfo.GRI.PRIArray(PRI)
+	{
+		Member = Rx_PRI(PRI);
+		if(Member==None || Member.bIsSpectator || Member.bIsScripted || Member.GetTeamNum()!=TeamIndex)
+			continue;
+		ActiveClass = Member.GetPawnClass();
+		if(ActiveClass==None)
+			continue;
+		if(Member.isSpy())
+			++CharacterRows[SpyRow].Count;
+		else if(class<Rx_Vehicle>(ActiveClass)!=None)
 		{
-			FamilyClass=MI.GDIInfantryArray[I];
-			if(FamilyClass==None)
-				continue;
-			Row.Label=FamilyClass.default.UIString;
-			Row.Count=CountOverviewFamily(FamilyClass,TeamIndex);
-			CharacterRows.AddItem(Row);
+			I = VehicleRows.Find('UnitType',ActiveClass);
+			if(I<0)
+				I = SpecialRow;
+			++VehicleRows[I].Count;
 		}
-		for(I=0;I<MI.GDIVehicleArray.Length;++I)
+		else
 		{
-			PTClass=MI.GDIVehicleArray[I];
-			if(PTClass==None || PTClass.default.VehicleClass==None)
-				continue;
-			VehicleClass=PTClass.default.VehicleClass;
-			Row.Label=VehicleClass.default.UIString;
-			Row.Count=CountOverviewVehicle(VehicleClass,TeamIndex);
-			VehicleRows.AddItem(Row);
+			I = CharacterRows.Find('UnitType',ActiveClass);
+			if(I>=0)
+				++CharacterRows[I].Count;
 		}
 	}
-	else
-	{
-		for(I=0;I<MI.NodInfantryArray.Length;++I)
-		{
-			FamilyClass=MI.NodInfantryArray[I];
-			if(FamilyClass==None)
-				continue;
-			Row.Label=FamilyClass.default.UIString;
-			Row.Count=CountOverviewFamily(FamilyClass,TeamIndex);
-			CharacterRows.AddItem(Row);
-		}
-		for(I=0;I<MI.NodVehicleArray.Length;++I)
-		{
-			PTClass=MI.NodVehicleArray[I];
-			if(PTClass==None || PTClass.default.VehicleClass==None)
-				continue;
-			VehicleClass=PTClass.default.VehicleClass;
-			Row.Label=VehicleClass.default.UIString;
-			Row.Count=CountOverviewVehicle(VehicleClass,TeamIndex);
-			VehicleRows.AddItem(Row);
-		}
-	}
-	SpyCount=CountOverviewSpies(TeamIndex);
-	Row.Label="SPIES";
-	Row.Count=SpyCount;
-	CharacterRows.AddItem(Row);
-}
-
-function int CountOverviewFamily(class<Rx_FamilyInfo> FamilyClass, int TeamIndex)
-{
-	local PlayerReplicationInfo PRI;
-	local int Count;
-
-	foreach RenxHud.WorldInfo.GRI.PRIArray(PRI)
-		if(Rx_PRI(PRI)!=None && !PRI.bIsSpectator
-			&& PRI.GetTeamNum()==TeamIndex
-			&& class<Rx_FamilyInfo>(Rx_PRI(PRI).CharClassInfo)==FamilyClass
-			&& !Rx_PRI(PRI).isSpy())
-			++Count;
-	return Count;
-}
-
-function int CountOverviewVehicle(class<Rx_Vehicle> VehicleClass, int TeamIndex)
-{
-	local PlayerReplicationInfo PRI;
-	local int Count;
-
-	foreach RenxHud.WorldInfo.GRI.PRIArray(PRI)
-		if(Rx_PRI(PRI)!=None && !PRI.bIsSpectator
-			&& PRI.GetTeamNum()==TeamIndex
-			&& class<Rx_Vehicle>(Rx_PRI(PRI).GetPawnVehicleClass())==VehicleClass)
-			++Count;
-	return Count;
-}
-
-function int CountOverviewSpies(int TeamIndex)
-{
-	local PlayerReplicationInfo PRI;
-	local int Count;
-
-	foreach RenxHud.WorldInfo.GRI.PRIArray(PRI)
-		if(Rx_PRI(PRI)!=None && !PRI.bIsSpectator
-			&& PRI.GetTeamNum()==TeamIndex && Rx_PRI(PRI).isSpy())
-			++Count;
-	return Count;
 }
 
 function DrawOverviewCountTable(float X, float Y, float W, float H,
@@ -758,12 +743,12 @@ function DrawOverviewCountTable(float X, float Y, float W, float H,
 	DrawAccent(X,Y+21*S,W,1*S,TeamColor);
 	if(Rows.Length==0)
 		return;
-	RowH=FMin(17*S,(H-24*S)/Rows.Length);
+	RowH=FMin(17*S,(H-27*S)/Rows.Length);
 	for(I=0;I<Rows.Length;++I)
 	{
 		CountText=string(Rows[I].Count);
 		DrawTextAt(CountText,X+10*S,Y+24*S+I*RowH,ColorWhite,RowH/35,1,18*S);
-		DrawTextAt(Rows[I].Label,X+22*S,Y+24*S+I*RowH,ColorWhite,RowH/35,0,W-25*S);
+		DrawTextAt(Rows[I].Label,X+22*S,Y+24*S+I*RowH,ColorWhite,RowH/35,0,W-27*S);
 	}
 }
 
